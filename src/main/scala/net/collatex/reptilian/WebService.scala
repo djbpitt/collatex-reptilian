@@ -43,108 +43,6 @@ object CustomCodecs:
     override def mediaType: MediaType = MediaType.unsafeParse("text/vnd.graphviz")
   }
 
-// Endpoints share code except for:
-// 1: path (e.g., the `xml` in `http://localhost:8080/xml`)
-// 2: codec (e.g., `CodecFormat.Xml())
-
-val xmlEndpoint =
-  endpoint.post
-    .in("xml") // URL ends in .../xml
-    .in(jsonPostData)
-    .out(streamTextBody(OxStreams)(CodecFormat.Xml())) // returned mime type application/xml (not for svg, etc.)
-    .out(header(HeaderNames.CacheControl, "no-cache"))
-    .errorOut(stringBody)
-
-val jsonEndpoint =
-  endpoint.post
-    .in("json")
-    .in(jsonPostData)
-    .out(streamTextBody(OxStreams)(CodecFormat.Json())) // returned mime type application/json
-    .out(header(HeaderNames.CacheControl, "no-cache"))
-    .errorOut(stringBody)
-
-val teiEndpoint =
-  endpoint.post
-    .in("tei") // URL ends in .../tei
-    .in(jsonPostData)
-    .out(streamTextBody(OxStreams)(CustomCodecs.tei))
-    .out(header(HeaderNames.CacheControl, "no-cache"))
-    .errorOut(stringBody)
-
-val graphMlEndpoint =
-  endpoint.post
-    .in("graphml") // URL ends in .../tei
-    .in(jsonPostData)
-    .out(streamTextBody(OxStreams)(CustomCodecs.graphml))
-    .out(header(HeaderNames.CacheControl, "no-cache"))
-    .errorOut(stringBody)
-
-val svgEndpoint =
-  endpoint.post
-    .in("svg") // URL ends in .../tei
-    .in(jsonPostData)
-    .out(streamTextBody(OxStreams)(CustomCodecs.svg))
-    .out(header(HeaderNames.CacheControl, "no-cache"))
-    .errorOut(stringBody)
-
-val svgrichEndpoint =
-  endpoint.post
-    .in("svg-rich") // URL ends in .../tei
-    .in(jsonPostData)
-    .out(streamTextBody(OxStreams)(CustomCodecs.svg))
-    .out(header(HeaderNames.CacheControl, "no-cache"))
-    .errorOut(stringBody)
-
-val ribbonEndpoint =
-  endpoint.post
-    .in("ribbon") // URL ends in .../tei
-    .in(jsonPostData)
-    .out(streamTextBody(OxStreams)(CustomCodecs.xhtml))
-    .out(header(HeaderNames.CacheControl, "no-cache"))
-    .errorOut(stringBody)
-
-val htmlHEndpoint =
-  endpoint.post
-    .in("html-h")
-    .in(jsonPostData)
-    .out(streamTextBody(OxStreams)(CustomCodecs.xhtml))
-    .out(header(HeaderNames.CacheControl, "no-cache"))
-    .errorOut(stringBody)
-
-val htmlVEndpoint =
-  endpoint.post
-    .in("html-v")
-    .in(jsonPostData)
-    .out(streamTextBody(OxStreams)(CustomCodecs.xhtml))
-    .out(header(HeaderNames.CacheControl, "no-cache"))
-    .errorOut(stringBody)
-
-val dotEndpoint =
-  endpoint.post
-    .in("dot") // URL ends in .../dot
-    .in(jsonPostData)
-    .out(streamTextBody(OxStreams)(CustomCodecs.dot)) // mime type text/plain
-    .out(header(HeaderNames.CacheControl, "no-cache"))
-    .errorOut(stringBody)
-
-val tableHEndpointbase =
-  endpoint.post
-    .in(jsonPostData)
-    .out(streamTextBody(OxStreams)(CodecFormat.TextPlain())) // mime type text/plain
-    .out(header(HeaderNames.CacheControl, "no-cache"))
-    .errorOut(stringBody)
-
-val tableEndpoint = tableHEndpointbase.in("table")
-val tableHEndpoint = tableHEndpointbase.in("table-h")
-
-val tableVEndpoint =
-  endpoint.post
-    .in("table-v")
-    .in(jsonPostData)
-    .out(streamTextBody(OxStreams)(CodecFormat.TextPlain())) // mime type text/plain
-    .out(header(HeaderNames.CacheControl, "no-cache"))
-    .errorOut(stringBody)
-
 def createEndpointId(path: String, codec: sttp.tapir.CodecFormat): sttp.tapir.endpoint.EndpointType[
   Unit, // URL path endpoint (e.g., .in("xml"))
   JsonDataForAlignment, // JSON input supplied by caller (fixed: .in(jsonPostData))
@@ -233,21 +131,23 @@ object WebServer extends StrictLogging:
     }
   }
 
+  //TODO: Create helper function to avoid duplicate argument values
+  //Alternatively: Flatten out EndpointToBind case class and put everything into the fold
   val endpointsToBind: Seq[endpointToBind] =
     Seq(
       endpointToBind(createEndpointId("xml", CodecFormat.Xml()), "xml"),
       endpointToBind(createEndpointId("tei", CustomCodecs.tei), "tei"),
-      endpointToBind(graphMlEndpoint, "graphml"),
-      endpointToBind(svgEndpoint, "svg"),
-      endpointToBind(svgrichEndpoint, "svg-rich"),
-      endpointToBind(ribbonEndpoint, "ribbon"),
-      endpointToBind(htmlHEndpoint, "table-html-h"),
-      endpointToBind(htmlVEndpoint, "table-html-v"),
-      endpointToBind(dotEndpoint, "dot"),
+      endpointToBind(createEndpointId("graphml", CustomCodecs.graphml), "graphml"),
+      endpointToBind(createEndpointId("svg", CustomCodecs.svg), "svg"),
+      endpointToBind(createEndpointId("svg-rich", CustomCodecs.svg), "svg-rich"),
+      endpointToBind(createEndpointId("ribbon", CustomCodecs.xhtml), "ribbon"),
+      endpointToBind(createEndpointId("html-h", CustomCodecs.xhtml), "table-html-h"),
+      endpointToBind(createEndpointId("html-v", CustomCodecs.xhtml), "table-html-v"),
+      endpointToBind(createEndpointId("dot", CustomCodecs.dot), "dot"),
       endpointToBind(createEndpointId("json", CodecFormat.Json()), "json"),
-      endpointToBind(tableHEndpoint, "table-h"),
-      endpointToBind(tableEndpoint, "table"),
-      endpointToBind(tableVEndpoint, "table-v")
+      endpointToBind(createEndpointId("table-h", CodecFormat.TextPlain()), "table-h"),
+      endpointToBind(createEndpointId("table", CodecFormat.TextPlain()), "table"),
+      endpointToBind(createEndpointId("table-v", CodecFormat.TextPlain()), "table-v")
     )
 
   supervised {
