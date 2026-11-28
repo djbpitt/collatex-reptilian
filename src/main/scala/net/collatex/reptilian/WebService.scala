@@ -26,22 +26,6 @@ import scala.collection.mutable.ListBuffer
 // Declarative APIs for endpoints
 val jsonPostData: EndpointIO[JsonDataForAlignment] = jsonBody[JsonDataForAlignment]
 
-val xmlEndpoint =
-  endpoint.post
-    .in("xml") // URL ends in .../xml
-    .in(jsonPostData)
-    .out(streamTextBody(OxStreams)(CodecFormat.Xml())) // returned mime type application/xml (not for svg, etc.)
-    .out(header(HeaderNames.CacheControl, "no-cache"))
-    .errorOut(stringBody)
-
-val jsonEndpoint =
-  endpoint.post
-    .in("json")
-    .in(jsonPostData)
-    .out(streamTextBody(OxStreams)(CodecFormat.Json())) // returned mime type application/json
-    .out(header(HeaderNames.CacheControl, "no-cache"))
-    .errorOut(stringBody)
-
 object CustomCodecs:
   val tei: CodecFormat = new CodecFormat {
     override def mediaType: MediaType = MediaType.unsafeParse("application/tei+xml")
@@ -58,6 +42,26 @@ object CustomCodecs:
   val dot: CodecFormat = new CodecFormat {
     override def mediaType: MediaType = MediaType.unsafeParse("text/vnd.graphviz")
   }
+
+// Endpoints share code except for:
+// 1: path (e.g., the `xml` in `http://localhost:8080/xml`)
+// 2: codec (e.g., `CodecFormat.Xml())
+
+val xmlEndpoint =
+  endpoint.post
+    .in("xml") // URL ends in .../xml
+    .in(jsonPostData)
+    .out(streamTextBody(OxStreams)(CodecFormat.Xml())) // returned mime type application/xml (not for svg, etc.)
+    .out(header(HeaderNames.CacheControl, "no-cache"))
+    .errorOut(stringBody)
+
+val jsonEndpoint =
+  endpoint.post
+    .in("json")
+    .in(jsonPostData)
+    .out(streamTextBody(OxStreams)(CodecFormat.Json())) // returned mime type application/json
+    .out(header(HeaderNames.CacheControl, "no-cache"))
+    .errorOut(stringBody)
 
 val teiEndpoint =
   endpoint.post
@@ -141,6 +145,23 @@ val tableVEndpoint =
     .out(header(HeaderNames.CacheControl, "no-cache"))
     .errorOut(stringBody)
 
+def createEndpointId(path: String, codec: sttp.tapir.CodecFormat): sttp.tapir.endpoint.EndpointType[
+  Unit, // URL path endpoint (e.g., .in("xml"))
+  JsonDataForAlignment, // JSON input supplied by caller (fixed: .in(jsonPostData))
+  String, // set codec and mediaType (e.g., .out(streamTextBody(OxStreams)(CodecFormat.Xml())))
+  OxStreams.BinaryStream, // fixed header for cache control (.out(header(HeaderNames.CacheControl, "no-cache")))
+  OxStreams // fixed error handler (.errorOut(stringBody))
+] = endpoint.post
+  .in(path) // URL endpoint (e.g., .in("xml"))
+  .in(jsonPostData)
+  .out(
+    streamTextBody(OxStreams)(codec)
+  ) // set codec and mediaType (e.g., .out(streamTextBody(OxStreams)(CodecFormat.Xml())))
+  .out(
+    header(HeaderNames.CacheControl, "no-cache")
+  ) // fixed header for cache control (.out(header(HeaderNames.CacheControl, "no-cache")))
+  .errorOut(stringBody) // fixed error handler (.errorOut(stringBody))
+
 object WebServer extends StrictLogging:
   val log: Logger = logger // Alias because logger property is protected
   val serverOptions: NettySyncServerOptions = NettySyncServerOptions.customiseInterceptors
@@ -214,8 +235,8 @@ object WebServer extends StrictLogging:
 
   val endpointsToBind: Seq[endpointToBind] =
     Seq(
-      endpointToBind(xmlEndpoint, "xml"),
-      endpointToBind(teiEndpoint, "tei"),
+      endpointToBind(createEndpointId("xml", CodecFormat.Xml()), "xml"),
+      endpointToBind(createEndpointId("tei", CustomCodecs.tei), "tei"),
       endpointToBind(graphMlEndpoint, "graphml"),
       endpointToBind(svgEndpoint, "svg"),
       endpointToBind(svgrichEndpoint, "svg-rich"),
@@ -223,7 +244,7 @@ object WebServer extends StrictLogging:
       endpointToBind(htmlHEndpoint, "table-html-h"),
       endpointToBind(htmlVEndpoint, "table-html-v"),
       endpointToBind(dotEndpoint, "dot"),
-      endpointToBind(jsonEndpoint, "json"),
+      endpointToBind(createEndpointId("json", CodecFormat.Json()), "json"),
       endpointToBind(tableHEndpoint, "table-h"),
       endpointToBind(tableEndpoint, "table"),
       endpointToBind(tableVEndpoint, "table-v")
