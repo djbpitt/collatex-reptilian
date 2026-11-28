@@ -22,6 +22,7 @@ import sttp.model.MediaType
 
 import scala.collection.mutable.ListBuffer
 
+// To call: xh POST http://localhost:8087/xml < test-manifest.json
 // Declarative APIs for endpoints
 val jsonPostData: EndpointIO[JsonDataForAlignment] = jsonBody[JsonDataForAlignment]
 
