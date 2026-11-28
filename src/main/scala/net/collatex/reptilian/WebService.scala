@@ -158,8 +158,21 @@ object WebServer extends StrictLogging:
 // main method webServer() plus object WebServer confuses the compiler
 
 @main def webServerMain(): Unit = {
+
+  case class endpointToBind(
+      endpointId: sttp.tapir.endpoint.EndpointType[
+        Unit, // URL endpoint (e.g., .in("xml"))
+        JsonDataForAlignment, // JSON input supplied by caller (.in(jsonPostData))
+        String, // set codec and mediaType (e.g., .out(streamTextBody(OxStreams)(CodecFormat.Xml())))
+        OxStreams.BinaryStream, // fixed header for cache control (.out(header(HeaderNames.CacheControl, "no-cache")))
+        OxStreams // fixed error handler (.errorOut(stringBody))
+      ],
+      displayString: String
+  )
+  // TODO: We create one set of configuration values from config.yaml and the other from a default
+  // TODO: Fix this by removing the default and depending only on config.yaml
   val config = loadResolvedConfig().getOrElse(throw new Exception("Could not read config.yaml"))
-  val cfg = BuildConfig.Default // TODO: depends on default config.yaml filename
+  val cfg = BuildConfig.Default
 
   def addEndpointTemplate(
       newItem: endpointToBind
@@ -197,17 +210,6 @@ object WebServer extends StrictLogging:
       else Left("Input data cannot be expressed as XML (invalid characters)")
     }
   }
-
-  case class endpointToBind(
-      endpointId: sttp.tapir.endpoint.EndpointType[
-        Unit, // URL endpoint (e.g., .in("xml"))
-        JsonDataForAlignment, // JSON input supplied by caller (.in(jsonPostData))
-        String, // set codec and mediaType (e.g., .out(streamTextBody(OxStreams)(CodecFormat.Xml())))
-        OxStreams.BinaryStream, // fixed header for cache control (.out(header(HeaderNames.CacheControl, "no-cache")))
-        OxStreams // fixed error handler (.errorOut(stringBody))
-      ],
-      displayString: String
-  )
 
   val endpointsToBind: Seq[endpointToBind] =
     Seq(
