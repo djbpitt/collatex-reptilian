@@ -131,28 +131,28 @@ object WebServer extends StrictLogging:
     }
   }
 
-  //TODO: Create helper function to avoid duplicate argument values
-  //Alternatively: Flatten out EndpointToBind case class and put everything into the fold
-  val endpointsToBind: Seq[endpointToBind] =
-    Seq(
-      endpointToBind(createEndpointId("xml", CodecFormat.Xml()), "xml"),
-      endpointToBind(createEndpointId("tei", CustomCodecs.tei), "tei"),
-      endpointToBind(createEndpointId("graphml", CustomCodecs.graphml), "graphml"),
-      endpointToBind(createEndpointId("svg", CustomCodecs.svg), "svg"),
-      endpointToBind(createEndpointId("svg-rich", CustomCodecs.svg), "svg-rich"),
-      endpointToBind(createEndpointId("ribbon", CustomCodecs.xhtml), "ribbon"),
-      endpointToBind(createEndpointId("html-h", CustomCodecs.xhtml), "table-html-h"),
-      endpointToBind(createEndpointId("html-v", CustomCodecs.xhtml), "table-html-v"),
-      endpointToBind(createEndpointId("dot", CustomCodecs.dot), "dot"),
-      endpointToBind(createEndpointId("json", CodecFormat.Json()), "json"),
-      endpointToBind(createEndpointId("table-h", CodecFormat.TextPlain()), "table-h"),
-      endpointToBind(createEndpointId("table", CodecFormat.TextPlain()), "table"),
-      endpointToBind(createEndpointId("table-v", CodecFormat.TextPlain()), "table-v")
-    )
+  case class EndpointDataInstance(path: String, codec: CodecFormat)
+
+  val endpointData: Seq[EndpointDataInstance] = Seq(
+    EndpointDataInstance("xml", CodecFormat.Xml()),
+    EndpointDataInstance("tei", CustomCodecs.tei),
+    EndpointDataInstance("graphml", CustomCodecs.graphml),
+    EndpointDataInstance("svg", CustomCodecs.svg),
+    EndpointDataInstance("svg-rich", CustomCodecs.svg),
+    EndpointDataInstance("ribbon", CustomCodecs.xhtml),
+    EndpointDataInstance("html-h", CustomCodecs.xhtml),
+    EndpointDataInstance("html-v", CustomCodecs.xhtml),
+    EndpointDataInstance("dot", CustomCodecs.dot),
+    EndpointDataInstance("json", CodecFormat.Json()),
+    EndpointDataInstance("table-h", CodecFormat.TextPlain()),
+    EndpointDataInstance("table", CodecFormat.TextPlain()),
+    EndpointDataInstance("table-v", CodecFormat.TextPlain())
+  )
 
   supervised {
     val serverBinding =
-      endpointsToBind
+      endpointData
+        .map(e => endpointToBind(createEndpointId(e.path, e.codec), e.path))
         .foldLeft(NettySyncServer(WebServer.serverOptions))((acc: NettySyncServer, newEndpoint: endpointToBind) =>
           acc.addEndpoint(addEndpointTemplate(newEndpoint))
         )
