@@ -1,28 +1,22 @@
 package net.collatex.reptilian
 
-import ox.*
-import ox.flow.*
-import sttp.model.{HeaderNames, MediaType}
-import sttp.tapir.*
-import sttp.tapir.server.netty.sync.*
-import sttp.tapir.server.interceptor.log.DefaultServerLog
-import sttp.tapir.generic.auto.*
-import sttp.tapir.json.upickle.*
 import com.typesafe.scalalogging.{Logger, StrictLogging}
 import net.collatex.reptilian.GtaBuilder.{BuildConfig, JsonDataForAlignment, buildFromWitnessData, jsonToWitnessData}
-import net.collatex.reptilian.TokenEnum.{Token, TokenSep}
 import net.collatex.reptilian.display.DisplayFunctions.*
+import ox.*
+import sttp.model.HeaderNames
 import sttp.shared.Identity
-import sttp.tapir.Schema
+import sttp.tapir.*
+import sttp.tapir.generic.auto.*
+import sttp.tapir.json.upickle.*
 import sttp.tapir.server.ServerEndpoint
-import sttp.tapir.server.netty.sync
+import sttp.tapir.server.interceptor.log.DefaultServerLog
+import sttp.tapir.server.netty.sync.*
 implicit val ujsonValueSchema: Schema[ujson.Value] = Schema.any
-import sttp.tapir.CodecFormat
 import sttp.model.MediaType
+import sttp.tapir.CodecFormat
 
-import scala.collection.mutable.ListBuffer
-
-// To call: xh POST http://localhost:8087/xml < test-manifest.json
+// To call: xh http://localhost:8087/xml < test-manifest.json
 // Declarative APIs for endpoints
 val jsonPostData: EndpointIO[JsonDataForAlignment] = jsonBody[JsonDataForAlignment]
 
@@ -43,22 +37,40 @@ object CustomCodecs:
     override def mediaType: MediaType = MediaType.unsafeParse("text/vnd.graphviz")
   }
 
-def createEndpointId(path: String, codec: sttp.tapir.CodecFormat): sttp.tapir.endpoint.EndpointType[
+def createEndpointId(endpointDataInstance: EndpointDataInstance): sttp.tapir.endpoint.EndpointType[
   Unit, // URL path endpoint (e.g., .in("xml"))
   JsonDataForAlignment, // JSON input supplied by caller (fixed: .in(jsonPostData))
   String, // set codec and mediaType (e.g., .out(streamTextBody(OxStreams)(CodecFormat.Xml())))
   OxStreams.BinaryStream, // fixed header for cache control (.out(header(HeaderNames.CacheControl, "no-cache")))
   OxStreams // fixed error handler (.errorOut(stringBody))
 ] = endpoint.post
-  .in(path) // URL endpoint (e.g., .in("xml"))
+  .in(endpointDataInstance.path) // URL endpoint (e.g., .in("xml"))
   .in(jsonPostData)
   .out(
-    streamTextBody(OxStreams)(codec)
+    streamTextBody(OxStreams)(endpointDataInstance.codec)
   ) // set codec and mediaType (e.g., .out(streamTextBody(OxStreams)(CodecFormat.Xml())))
   .out(
     header(HeaderNames.CacheControl, "no-cache")
   ) // fixed header for cache control (.out(header(HeaderNames.CacheControl, "no-cache")))
   .errorOut(stringBody) // fixed error handler (.errorOut(stringBody))
+
+case class EndpointDataInstance(path: String, codec: CodecFormat)
+
+val endpointData: Seq[EndpointDataInstance] = Seq(
+  EndpointDataInstance("xml", CodecFormat.Xml()),
+  EndpointDataInstance("tei", CustomCodecs.tei),
+  EndpointDataInstance("graphml", CustomCodecs.graphml),
+  EndpointDataInstance("svg", CustomCodecs.svg),
+  EndpointDataInstance("svg-rich", CustomCodecs.svg),
+  EndpointDataInstance("ribbon", CustomCodecs.xhtml),
+  EndpointDataInstance("html-h", CustomCodecs.xhtml),
+  EndpointDataInstance("html-v", CustomCodecs.xhtml),
+  EndpointDataInstance("dot", CustomCodecs.dot),
+  EndpointDataInstance("json", CodecFormat.Json()),
+  EndpointDataInstance("table-h", CodecFormat.TextPlain()),
+  EndpointDataInstance("table", CodecFormat.TextPlain()),
+  EndpointDataInstance("table-v", CodecFormat.TextPlain())
+)
 
 object WebServer extends StrictLogging:
   val log: Logger = logger // Alias because logger property is protected
@@ -87,7 +99,7 @@ object WebServer extends StrictLogging:
   def addEndpointTemplate(
       newItem: EndpointDataInstance
   ): ServerEndpoint.Full[Unit, Unit, JsonDataForAlignment, String, OxStreams.BinaryStream, OxStreams, Identity] = {
-    val endpointId = createEndpointId(newItem.path, newItem.codec)
+    val endpointId = createEndpointId(newItem)
     endpointId.handle { jsonInput =>
       if XmlValidator.isUnicodeValid(jsonInput.toString) then // Validates only for Unicode, not for markup
         val results = for { // Gta, List[Siglum]
@@ -122,28 +134,9 @@ object WebServer extends StrictLogging:
     }
   }
 
-  case class EndpointDataInstance(path: String, codec: CodecFormat)
-
-  val endpointData: Seq[EndpointDataInstance] = Seq(
-    EndpointDataInstance("xml", CodecFormat.Xml()),
-    EndpointDataInstance("tei", CustomCodecs.tei),
-    EndpointDataInstance("graphml", CustomCodecs.graphml),
-    EndpointDataInstance("svg", CustomCodecs.svg),
-    EndpointDataInstance("svg-rich", CustomCodecs.svg),
-    EndpointDataInstance("ribbon", CustomCodecs.xhtml),
-    EndpointDataInstance("html-h", CustomCodecs.xhtml),
-    EndpointDataInstance("html-v", CustomCodecs.xhtml),
-    EndpointDataInstance("dot", CustomCodecs.dot),
-    EndpointDataInstance("json", CodecFormat.Json()),
-    EndpointDataInstance("table-h", CodecFormat.TextPlain()),
-    EndpointDataInstance("table", CodecFormat.TextPlain()),
-    EndpointDataInstance("table-v", CodecFormat.TextPlain())
-  )
-
   supervised {
     val serverBinding =
       endpointData
-        // .map(e => endpointToBind(createEndpointId(e.path, e.codec), e.path))
         .foldLeft(NettySyncServer(WebServer.serverOptions))(
           (acc: NettySyncServer, endPointData: EndpointDataInstance) =>
             acc.addEndpoint(addEndpointTemplate(endPointData))
