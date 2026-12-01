@@ -97,10 +97,10 @@ object DisplayFunctions {
       case "table-v" // API: ascii table, text/plain
           =>
         emitTableVertical(root, displaySigla, gTa, outputBaseFilename)
-      case "table-html-h" => // API: application/xhtml+xml
+      case "html-h" => // API: application/xhtml+xml
         // TODO: Support user-specified colors and fonts for HTML tables (horizontal and vertical)
         emitTableHorizontalHTML(root, displaySigla, gTa, outputBaseFilename, htmlExtension)
-      case "table-html-v" => // API: application/xhtml+xml
+      case "html-v" => // API: application/xhtml+xml
         emitTableVerticalHTML(root, displaySigla, gTa, outputBaseFilename, htmlExtension)
       case "ribbon" => // API: application/xhtml+xml
         emitAlignmentRibbon(root, displaySigla, displayColors, fonts, outputBaseFilename, htmlExtension)
@@ -357,7 +357,7 @@ object DisplayFunctions {
 
   /** Horizontal HTML table; rows as witnesses, columns as alignment points
     *
-    * --format table-html-h
+    * --format html-h
     *
     * Displays witness sigla as left column.
     *
@@ -467,7 +467,7 @@ object DisplayFunctions {
 
   /** Vertical HTML table; rows as alignment points, columns as witnesses
     *
-    * --format table-html-v
+    * --format html-v
     *
     * Displays witness sigla as header row.
     *
