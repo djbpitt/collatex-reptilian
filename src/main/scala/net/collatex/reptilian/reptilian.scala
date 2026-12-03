@@ -66,7 +66,10 @@ def retrieveManifestJson(source: ManifestSource): Either[String, String] = {
 
     case Right((root, gTa, displaySigla, colors, fonts, argMap)) =>
       sanityLogging(root, gTa)
-      val emitted = displayDispatch(root, gTa, displaySigla, colors, fonts, argMap)
+      // FIXME: Replace "xml" with format value retrieved from command line parameter
+      // TODO: (X)HTML formats should return XHTML vs HTML, with different media types, based on filename extension
+      // TODO: XML formats should have switch to include/suppress XML declaration
+      val emitted = displayDispatch(root, gTa, displaySigla, colors, fonts, "xml")
       emitted match {
         case Left(e) => System.err.println(e)
         case Right(b) => b.runToOutputStream(System.out)
@@ -100,7 +103,7 @@ def resolveManifestString(manifestPathString: String): Either[String, ManifestDa
   * @param source
   *   Location of manifest as file system path (absolute or relative to manifest file) or remote url
   * @return
-  *   Manifest as xml if successful; error report as string if not.
+  *   Manifest as XML if successful; error report as string if not.
   */
 def retrieveManifestXml(source: ManifestSource): Either[String, Elem] =
   val manifestXml: Elem =

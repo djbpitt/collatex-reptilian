@@ -120,14 +120,7 @@ object WebServer extends StrictLogging:
             val gTa = x._2.head
             val sigla = x._2._2 // TODO: WTF
             val xmlResult =
-              displayDispatch(
-                ar,
-                gTa,
-                sigla,
-                config.defaultColors,
-                List(),
-                Map("--format" -> Set(newItem.path))
-              )
+              displayDispatch(ar, gTa, sigla, config.defaultColors, List(), newItem.path)
             xmlResult
         }
       else Left("Input data cannot be expressed as XML (invalid characters)")
