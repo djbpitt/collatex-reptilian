@@ -14,6 +14,8 @@ object ParseArgs {
     *   Tuple of manifest path as string and arguments: values as Map[String, Set[String] ]
     *
     * Values are Set[String] because `--format` can take multiple values
+    *
+    * --format, if present but empty, defaults to "table"
     */
   def parseArgs(args: Seq[String]): Either[String, (String, Map[String, Set[String]])] =
     val usage =
@@ -100,7 +102,7 @@ object ParseArgs {
                   Left(s"Error: Value '$head' without preceding switch.\n" + usage)
 
         nextArg(rest, Map.empty, None).flatMap { parsedMap =>
-          val formatVals = parsedMap.getOrElse("--format", Set.empty)
+          val formatVals = parsedMap.getOrElse("--format", Set("table"))
           val htmlVals = parsedMap.getOrElse("--html", Set.empty)
           val outputVals = parsedMap.getOrElse("--output", Set.empty)
           val allowedFormatsList = Vector(
@@ -108,8 +110,8 @@ object ParseArgs {
             "table",
             "table-h",
             "table-v",
-            "table-html-h",
-            "table-html-v",
+            "html-h",
+            "html-v",
             "json",
             "svg",
             "svg-rich",
@@ -121,9 +123,7 @@ object ParseArgs {
           val allowedFormatsSet = allowedFormatsList.toSet
           val allowedHtml = Set("html", "xhtml")
 
-          if parsedMap.contains("--format") && formatVals.isEmpty then
-            Left("Error: '--format' requires at least one value if provided.\n" + usage)
-          else if parsedMap.contains("--format") && formatVals.size > 1 && !parsedMap.contains("--output") then
+          if parsedMap.contains("--format") && formatVals.size > 1 && !parsedMap.contains("--output") then
             Left(
               "Error: If you specify more than one '--format' value you must also specify an '--output' value.\n" + usage
             )
@@ -151,7 +151,7 @@ object ParseArgs {
             else Right((manifestFilename, parsedMap))
           else if !(manifestFilename.endsWith(".xml") || manifestFilename.endsWith(".json")) then
             Left("Error: Manifest filename must end with '.xml' or '.json'.\n" + usage)
-          else Right((manifestFilename, parsedMap))
+          else Right((manifestFilename, parsedMap.updated("--format", formatVals)))
         }
 
 }

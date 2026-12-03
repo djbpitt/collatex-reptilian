@@ -70,7 +70,7 @@ def retrieveManifestJson(source: ManifestSource): Either[String, String] = {
       // TODO: XML formats should have switch to include/suppress XML declaration
       // TODO: Default to plain-text vertical table if no --format value supplied
       // TODO: Currently writes only to stdout; implement writing to file system
-      // TODO: Throw if no --output and more than one --format
+      System.err.println(argMap("--format"))
       argMap("--format").foreach(f =>
         val emitted = displayDispatch(root, gTa, displaySigla, colors, fonts, f)
         emitted match {
