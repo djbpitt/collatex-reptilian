@@ -43,7 +43,7 @@ def retrieveManifestJson(source: ManifestSource): Either[String, String] = {
   *   args: location of manifest and optional toggle for debug output
   * @return
   */
-@main def manifest(args: String*):  Unit =
+@main def manifest(args: String*): Unit =
   val parsedValidated: Either[
     String,
     (AlignmentRibbon, Vector[TokenEnum], List[Siglum], List[String], List[Option[String]], Map[String, Set[String]])
@@ -66,14 +66,21 @@ def retrieveManifestJson(source: ManifestSource): Either[String, String] = {
 
     case Right((root, gTa, displaySigla, colors, fonts, argMap)) =>
       sanityLogging(root, gTa)
-      // FIXME: Replace "xml" with format value retrieved from command line parameter
       // TODO: (X)HTML formats should return XHTML vs HTML, with different media types, based on filename extension
       // TODO: XML formats should have switch to include/suppress XML declaration
-      val emitted = displayDispatch(root, gTa, displaySigla, colors, fonts, "xml")
-      emitted match {
-        case Left(e) => System.err.println(e)
-        case Right(b) => b.runToOutputStream(System.out)
-      }
+      // TODO: Default to plain-text vertical table if no --format value supplied
+      // TODO: Currently writes only to stdout; implement writing to file system
+      // TODO: Throw if no --output and more than one --format
+      argMap("--format").foreach(f =>
+        val emitted = displayDispatch(root, gTa, displaySigla, colors, fonts, f)
+        emitted match {
+          case Left(e) =>
+            System.err.println(e)
+          case Right(b) =>
+            b.runForeach(chunk => System.out.write(chunk.toArray))
+            System.out.flush()
+        }
+      )
 
 /** Resolves manifest location (input as string) as absolute path (if local) or URL (if remote)
   *
