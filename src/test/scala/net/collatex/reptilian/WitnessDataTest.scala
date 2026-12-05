@@ -1,6 +1,6 @@
 package net.collatex.reptilian
 
-import net.collatex.reptilian.GtaBuilder.*
+import GtaBuilder.*
 import net.collatex.reptilian.TokenEnum.{Token, TokenSep}
 import org.scalatest.funsuite.AnyFunSuite
 import ujson.Value

@@ -58,7 +58,7 @@ class displayfunctionsTest extends AnyFunSuite with Checkpoints:
   ignore("emitTableHorizontal writes correct table output to file") {
 
     val tmpBase = os.temp(prefix = "table-h-", deleteOnExit = true).toString
-    emitTableHorizontal(alignment, sigla, gTa, Set(tmpBase))
+    emitTableHorizontal(alignment, sigla, gTa)
 
     val actualPath = os.Path(tmpBase + "-h.txt", os.pwd)
     assert(os.exists(actualPath), s"Output file was not created: $actualPath")
@@ -75,7 +75,7 @@ class displayfunctionsTest extends AnyFunSuite with Checkpoints:
     // Capture stdout
     val outputStream = new ByteArrayOutputStream()
     Console.withOut(outputStream) {
-      emitTableHorizontal(alignment, sigla, gTa, Set.empty)
+      emitTableHorizontal(alignment, sigla, gTa)
     }
 
     val output = outputStream.toString.trim
@@ -88,7 +88,7 @@ class displayfunctionsTest extends AnyFunSuite with Checkpoints:
   ignore("emitTableVertical writes correct table output to file") {
 
     val tmpBase = os.temp(prefix = "table-v-", deleteOnExit = true).toString
-    emitTableVertical(alignment, sigla, gTa, Set(tmpBase))
+    emitTableVertical(alignment, sigla, gTa)
 
     val actualPath = os.Path(tmpBase + "-v.txt", os.pwd)
     assert(os.exists(actualPath), s"Output file was not created: $actualPath")
@@ -104,7 +104,7 @@ class displayfunctionsTest extends AnyFunSuite with Checkpoints:
 
     val outputStream = new ByteArrayOutputStream()
     Console.withOut(outputStream) {
-      emitTableVertical(alignment, sigla, gTa, Set.empty)
+      emitTableVertical(alignment, sigla, gTa)
     }
 
     val output = outputStream.toString.trim
@@ -123,9 +123,7 @@ class displayfunctionsTest extends AnyFunSuite with Checkpoints:
     emitTableHorizontalHTML(
       alignment = alignment,
       displaySigla = sigla,
-      gTa = gTa,
-      outputBaseFilename = outputBaseFilename,
-      htmlExtension = htmlExtension
+      gTa = gTa
     )
 
     val outputPath = tempDir / s"$outputBase-h.${htmlExtension.head}"
@@ -142,9 +140,7 @@ class displayfunctionsTest extends AnyFunSuite with Checkpoints:
       emitTableHorizontalHTML(
         alignment = alignment,
         displaySigla = sigla,
-        gTa = gTa,
-        outputBaseFilename = Set.empty,
-        htmlExtension = Set("xhtml")
+        gTa = gTa
       )
     }
 
@@ -167,9 +163,7 @@ class displayfunctionsTest extends AnyFunSuite with Checkpoints:
     emitTableVerticalHTML(
       alignment = alignment,
       displaySigla = sigla,
-      gTa = gTa,
-      outputBaseFilename = outputBaseFilename,
-      htmlExtension = htmlExtension
+      gTa = gTa
     )
 
     val outputPath = tempDir / s"$outputBase-v.${htmlExtension.head}"
@@ -186,9 +180,7 @@ class displayfunctionsTest extends AnyFunSuite with Checkpoints:
       emitTableVerticalHTML(
         alignment = alignment,
         displaySigla = sigla,
-        gTa = gTa,
-        outputBaseFilename = Set.empty,
-        htmlExtension = Set("xhtml")
+        gTa = gTa
       )
     }
 
@@ -247,9 +239,7 @@ class displayfunctionsTest extends AnyFunSuite with Checkpoints:
       alignment = alignment,
       displaySigla = sigla,
       displayColors = List("pink", "aqua"),
-      fonts = List(), // FIXME: Temporary
-      outputBaseFilename = outputBaseFilename,
-      htmlExtension = htmlExtension
+      fonts = List() // FIXME: Temporary
     )
 
     val outputPath = tempDir / s"$outputBase.${htmlExtension.head}"
@@ -266,9 +256,7 @@ class displayfunctionsTest extends AnyFunSuite with Checkpoints:
         alignment = alignment,
         displaySigla = sigla,
         displayColors = List("pink", "aqua"),
-        fonts = List(), // FIXME: Temporary
-        outputBaseFilename = Set.empty,
-        htmlExtension = Set("html")
+        fonts = List() // FIXME: Temporary
       )
     }
 
@@ -313,7 +301,7 @@ class displayfunctionsTest extends AnyFunSuite with Checkpoints:
       ListBuffer.from(aps)
     )
     val xmlResult =
-      displayDispatch(ar, gTa, List(Siglum("Ronald"), Siglum("David")), List(), List(), Map("--format" -> Set("xml")))
+      displayDispatch(ar, gTa, List(Siglum("Ronald"), Siglum("David")), List(), List(), "xml")
     xmlResult match {
       case Left(e)  => fail(s"Failed with $e")
       case Right(x) =>

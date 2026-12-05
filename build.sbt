@@ -61,7 +61,8 @@ lazy val root = (project in file("."))
       "com.softwaremill.sttp.tapir" %% "tapir-cats-effect" % tapirVersion,
       "com.softwaremill.sttp.tapir" %% "tapir-http4s-server" % tapirVersion, // Or your preferred server
       "co.fs2" %% "fs2-core" % "3.16.0",
-      "com.softwaremill.ox" %% "core" % "1.1.1"
+      "com.softwaremill.ox" %% "core" % "1.1.2",
+      "org.rogach" %% "scallop" % "6.0.1"
     ),
     assembly / assemblyMergeStrategy := {
       case PathList("META-INF", "services", _ @_*) => MergeStrategy.concat
