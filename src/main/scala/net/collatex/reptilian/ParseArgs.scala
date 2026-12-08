@@ -37,23 +37,16 @@ object ParseArgs:
     formatSpecs.map(spec => spec.spelling -> spec.canonical).toMap
 
   private val formatDescription: String =
-    val descriptions = formatSpecs.map { spec =>
-      s"${spec.spelling}: ${spec.description}"
-    }
-
-    (
-      Vector(
-        "Space-separated list of output formats.",
-        "One or more values required if this option is supplied.",
-        "Allowed formats:"
-      ) ++ descriptions
-    ).mkString("\n")
+    "Space-separated list of output formats. " +
+      "One or more values required if this option is supplied. " +
+      "Multiple distinct output formats require an --output value. " +
+      "See \"Allowed formats\" below."
 
   /** Enforce occurrence cardinality before normalizing and deduplicating. */
   private val formatConverter: ValueConverter[Set[String]] =
     new ValueConverter[Set[String]]:
 
-      override val argType = ArgType.LIST
+      override val argType: ArgType.LIST.type = ArgType.LIST
 
       override def parse(
           occurrences: List[(String, List[String])]
@@ -105,27 +98,72 @@ object ParseArgs:
   /** Internal exception used to transfer Scallop's termination outcome. */
   private case class ParsingStopped(outcome: PipelineExit) extends RuntimeException
 
+  private class CliHelpFormatter extends ScallopHelpFormatter:
+
+    private def getFormatsHelp(s: Scallop): String =
+      val lines = formatSpecs.map { spec =>
+        Right(
+          HelpInfo(
+            argLine = spec.spelling,
+            description = spec.description,
+            defaultValue = () => None
+          )
+        )
+      }.toList
+
+      "Allowed formats:\n" +
+        Formatter.format(lines, s.helpWidth, false)
+
+    override protected def getTrailingArgsSectionName: String =
+      "Manifest:"
+
+    override def getChoiceHelpText(
+        description: String,
+        choices: Seq[String]
+    ): String =
+      description
+
+    override def formatHelp(
+        s: Scallop,
+        subcommandPrefix: String
+    ): String =
+
+      val sections = List(
+        getTrailingArgsHelp(s).trim,
+        "Options:\n" + getOptionsHelp(s),
+        getFormatsHelp(s),
+        getSubcommandsHelp(s, subcommandPrefix).trim
+      ).filter(_.nonEmpty)
+
+      sections
+        .mkString("\n\n")
+        .split("\n")
+        .map(_.stripTrailing())
+        .mkString("\n")
+
   /** Scallop declarations and application-specific validation. */
   private class CliConfig(arguments: Seq[String]) extends ScallopConf(arguments):
 
+    helpFormatter = new CliHelpFormatter
+
     banner(
-      """Usage: java -jar collatex-reptilian-<version>.jar <manifest-filename> [options]
-        |
-        |Options:
+      """Usage:
+        |  java -cp collatex-reptilian-<version>.jar
+        |    net.collatex.reptilian.manifest <manifest-filename> [options]
         |""".stripMargin
     )
 
     appendDefaultToDescription = false
 
-    val formats = opt[Set[String]](
+    val formats: ScallopOption[Set[String]] = opt[Set[String]](
       name = "format",
       short = 'f',
       descr = formatDescription,
       default = Some(Set(formatLookup("table"))),
-      argName = "formats..."
-    )(formatConverter)
+      argName = "format"
+    )(using formatConverter)
 
-    val htmlExtension = choice(
+    val htmlExtension: ScallopOption[String] = choice(
       choices = Seq("html", "xhtml"),
       name = "html-extension",
       short = 'e',
@@ -135,7 +173,7 @@ object ParseArgs:
       argName = "extension"
     )
 
-    val output = opt[String](
+    val output: ScallopOption[String] = opt[String](
       name = "output",
       short = 'o',
       descr = "Base path for output files. The parent directory must exist " +
@@ -143,7 +181,7 @@ object ParseArgs:
       argName = "base-path"
     )
 
-    val manifestFilename = trailArg[String](
+    val manifestFilename: ScallopOption[String] = trailArg[String](
       name = "manifest-filename",
       descr = "Manifest path or URL, ending with '.json'.",
       required = true

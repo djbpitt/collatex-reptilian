@@ -1,14 +1,11 @@
 package net.collatex.reptilian
 
+import net.collatex.reptilian.ParseArgs.*
+import net.collatex.reptilian.display.DisplayFunctions.displayDispatch
 import os.Path
 
-import scala.xml.*
 import java.net.{URI, URL}
-import ParseArgs.*
-import net.collatex.reptilian.display.DisplayFunctions.displayDispatch
-import cats.effect.{IO, IOApp}
-import ox.Chunk
-import ox.flow.Flow
+import scala.xml.*
 
 /** Mimic XPath normalize-space()
   *
@@ -61,7 +58,7 @@ def retrieveManifestJson(source: ManifestSource): Either[String, String] = {
         tokensPerWitnessLimit,
         tokenPattern,
         defaultColors,
-        defaultPort
+        _
       ) <- loadResolvedConfig().left.map(PipelineExit.Error.apply)
 
       result <- parseArgs(args)
