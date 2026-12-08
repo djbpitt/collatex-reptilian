@@ -1,157 +1,209 @@
 package net.collatex.reptilian
 
-import java.nio.file.{Files, Paths}
-import scala.annotation.tailrec
+import java.nio.file.{Files, InvalidPathException, Paths}
+import org.rogach.scallop.*
+import org.rogach.scallop.exceptions.{Help, ScallopException}
 
-object ParseArgs {
+object ParseArgs:
 
-  /** Parse command line arguments
-    *
-    * @param args
-    *   First argument is treated as path or url for manifest. Second, if present, turns on debug reporting if equal to
-    *   "debug"; otherwise ignored.
-    * @return
-    *   Tuple of manifest path as string and arguments: values as Map[String, Set[String] ]
-    *
-    * Values are Set[String] because `--format` can take multiple values
-    *
-    * --format, if present but empty, defaults to "table"
-    */
-  def parseArgs(args: Seq[String]): Either[String, (String, Map[String, Set[String]])] =
-    val usage =
-      """
-        |Usage: java -jar collatex-reptilian-<version>.jar <manifest-filename> [options]
-        |
-        |<manifest-filename> must end with '.xml' or '.json'. See TBA for structural description.
+  /** Reasons for terminating the collation pipeline early. */
+  enum PipelineExit:
+    case Help(text: String)
+    case Error(message: String)
+
+  /** Accepted spelling, canonical value, and user-facing description. */
+  private case class FormatSpec(
+      spelling: String,
+      canonical: String,
+      description: String
+  )
+
+  private val formatSpecs = Vector(
+    FormatSpec("ribbon", "ribbon", "Alignment ribbon (HTML)"),
+    FormatSpec("table", "table-h", "Plain-text table, horizontal (one row per witness) (default)"),
+    FormatSpec("table-h", "table-h", "Synonym for table"),
+    FormatSpec("table-v", "table-v", "Plain-text table, vertical (one column per witness)"),
+    FormatSpec("html-h", "html-h", "HTML table, horizontal (one row per witness)"),
+    FormatSpec("html-v", "html-v", "HTML table, vertical (one column per witness)"),
+    FormatSpec("json", "json", "JSON output"),
+    FormatSpec("svg", "svg", "Rhine delta (variant graph) as SVG (one reading per token)"),
+    FormatSpec("svg-rich", "svg-rich", "Rhine delta (variant graph) as SVG (one reading per witness per token)"),
+    FormatSpec("graphml", "graphml", "GraphML XML output"),
+    FormatSpec("tei", "tei", "TEI XML (parallel segmentation)"),
+    FormatSpec("xml", "xml", "XML output")
+  )
+
+  private val formatLookup: Map[String, String] =
+    formatSpecs.map(spec => spec.spelling -> spec.canonical).toMap
+
+  private val formatDescription: String =
+    val descriptions = formatSpecs.map { spec =>
+      s"${spec.spelling}: ${spec.description}"
+    }
+
+    (
+      Vector(
+        "Space-separated list of output formats.",
+        "One or more values required if this option is supplied.",
+        "Allowed formats:"
+      ) ++ descriptions
+    ).mkString("\n")
+
+  /** Enforce occurrence cardinality before normalizing and deduplicating. */
+  private val formatConverter: ValueConverter[Set[String]] =
+    new ValueConverter[Set[String]]:
+
+      override val argType = ArgType.LIST
+
+      override def parse(
+          occurrences: List[(String, List[String])]
+      ): Either[String, Option[Set[String]]] =
+        occurrences match
+          case Nil =>
+            Right(None)
+
+          case (_, Nil) :: Nil =>
+            Left("--format requires at least one value")
+
+          case (_, values) :: Nil =>
+            val invalid = values.filterNot(formatLookup.contains).distinct
+
+            if invalid.nonEmpty then
+              Left(
+                s"Invalid format values: ${invalid.mkString(", ")}. " +
+                  s"Allowed values: ${formatSpecs.map(_.spelling).mkString(", ")}"
+              )
+            else Right(Some(values.map(formatLookup).toSet))
+
+          case _ =>
+            Left("--format may be specified only once")
+
+  /** Validate an output base path without modifying it or the filesystem. */
+  private def validateOutputPath(value: String): Either[String, Unit] =
+    if value.isEmpty then Left("--output requires a non-empty base path")
+    else
+      try
+        val path = Paths.get(value)
+        val filename = Option(path.getFileName).map(_.toString)
+
+        if filename.forall(name => name.isEmpty || name.forall(_ == '.')) then
+          Left("--output must specify a valid, non-empty filename component")
+        else
+          val absolutePath = path.toAbsolutePath
+          val parent = absolutePath.getParent
+
+          if !Files.exists(parent) then Left(s"--output parent directory does not exist: $parent")
+          else if !Files.isDirectory(parent) then Left(s"--output parent path is not a directory: $parent")
+          else if !Files.isWritable(parent) then Left(s"--output parent directory is not writable: $parent")
+          else Right(())
+      catch
+        case e: InvalidPathException =>
+          Left(s"Invalid --output path: ${e.getReason}")
+        case e: SecurityException =>
+          Left(s"Cannot access --output path: ${e.getMessage}")
+
+  /** Internal exception used to transfer Scallop's termination outcome. */
+  private case class ParsingStopped(outcome: PipelineExit) extends RuntimeException
+
+  /** Scallop declarations and application-specific validation. */
+  private class CliConfig(arguments: Seq[String]) extends ScallopConf(arguments):
+
+    banner(
+      """Usage: java -jar collatex-reptilian-<version>.jar <manifest-filename> [options]
         |
         |Options:
-        |
-        |  -f, --format <formats...>
-        |      Space-separated list of output formats (one or more values required if '--format' switch is present).
-        |      Allowed formats:
-        |        ribbon        Alignment ribbon (HTML)
-        |        table         Plain-text table, horizontal (one row per witness) (default)
-        |        table-h       Same as "table"
-        |        table-v       Plain-text table, vertical (one column per witness)
-        |        table-html-h  HTML table, horizontal (one row per witness)
-        |        table-html-v  HTML table, vertical (one column per witness)
-        |        json          JSON output (TBA)
-        |        svg           Rhine delta (variant graph) as SVG (one reading per token)
-        |        svg-rich      Rhine delta (variant graph) as SVG (one reading per witness per token)
-        |        graphml       GraphML XML output
-        |        tei           TEI XML (parallel segmentation)
-        |        xml           XML
-        |      See TBA for output format documentation.
-        |
-        |  -h, --html <html-option>
-        |      Value required if '--html' switch is present. Output file extension for HTML formats:
-        |      Allowed values: html (default), xhtml
-        |
-        |  -o, --output <base-path>
-        |      Value required if '--output' switch is present. Base path for output files (may include directories).
-        |      The parent directory must exist and be writable. The last path component is treated as the base filename;
-        |      output extensions like '.svg' or '.txt' will be appended automatically.
-        |
-        |  -d, --debug
-        |      Output traversal graph visualization in traversalGraphs subdirectory of output directory. Ignored if no
-        |      --output value is specified.
-        |
-        |Notes:
-        |  - All switches are optional. If present, each must be followed by the required number of values.
-        |  - Defaults apply only when switches are omitted entirely, not when provided without values, which
-        |    is an error.
         |""".stripMargin
-
-    val aliasMap: Map[String, String] = Map(
-      "-f" -> "--format",
-      "--format" -> "--format",
-      "-h" -> "--html",
-      "--html" -> "--html",
-      "-o" -> "--output",
-      "--output" -> "--output",
-      "-d" -> "--debug",
-      "--debug" -> "--debug"
     )
 
-    args.toList match
-      case Nil =>
-        Left("Error: Missing required filename argument.\n" + usage)
-      case manifestFilename :: rest =>
-        @tailrec
-        def nextArg(
-            argQueue: Seq[String],
-            acc: Map[String, Set[String]],
-            currentSwitch: Option[String]
-        ): Either[String, Map[String, Set[String]]] =
-          argQueue match
-            case Nil => Right(acc)
-            case head +: tail if head.startsWith("-") =>
-              aliasMap.get(head) match
-                case None => Left(s"Error: Unknown switch: '$head'.\n" + usage)
-                case Some(canonicalSwitch) =>
-                  if acc.contains(canonicalSwitch) then
-                    Left(s"Error: Duplicate switch detected: '$head' (alias for $canonicalSwitch).\n" + usage)
-                  else nextArg(tail, acc.updated(canonicalSwitch, Set.empty), Some(canonicalSwitch))
+    appendDefaultToDescription = false
 
-            case head +: tail =>
-              currentSwitch match
-                case Some(switch) =>
-                  val updatedValues = acc(switch) + head
-                  nextArg(tail, acc.updated(switch, updatedValues), currentSwitch)
-                case None =>
-                  Left(s"Error: Value '$head' without preceding switch.\n" + usage)
+    val formats = opt[Set[String]](
+      name = "format",
+      short = 'f',
+      descr = formatDescription,
+      default = Some(Set(formatLookup("table"))),
+      argName = "formats..."
+    )(formatConverter)
 
-        nextArg(rest, Map.empty, None).flatMap { parsedMap =>
-          val formatVals = parsedMap.getOrElse("--format", Set("table"))
-          val htmlVals = parsedMap.getOrElse("--html", Set.empty)
-          val outputVals = parsedMap.getOrElse("--output", Set.empty)
-          val allowedFormatsList = Vector(
-            "ribbon",
-            "table",
-            "table-h",
-            "table-v",
-            "html-h",
-            "html-v",
-            "json",
-            "svg",
-            "svg-rich",
-            "graphml",
-            "tei",
-            "xml",
-            "flow"
+    val htmlExtension = choice(
+      choices = Seq("html", "xhtml"),
+      name = "html-extension",
+      short = 'e',
+      descr = "Filename extension for HTML output: html (default) or xhtml. " +
+        "Ignored unless an HTML output format is requested.",
+      default = Some("html"),
+      argName = "extension"
+    )
+
+    val output = opt[String](
+      name = "output",
+      short = 'o',
+      descr = "Base path for output files. The parent directory must exist " +
+        "and be writable. Output filename extensions are appended automatically.",
+      argName = "base-path"
+    )
+
+    val manifestFilename = trailArg[String](
+      name = "manifest-filename",
+      descr = "Manifest path or URL, ending with '.json'.",
+      required = true
+    )
+
+    addValidation {
+      if manifestFilename().endsWith(".json") then Right(())
+      else Left("Manifest filename must end with '.json'")
+    }
+
+    addValidation {
+      if formats().size > 1 && output.toOption.isEmpty then
+        Left("Multiple distinct output formats require an --output value")
+      else Right(())
+    }
+
+    addValidation {
+      output.toOption match
+        case Some(path) => validateOutputPath(path)
+        case None       => Right(())
+    }
+
+    override protected def onError(e: Throwable): Unit =
+      e match
+        case Help(_) =>
+          throw ParsingStopped(
+            PipelineExit.Help(builder.getFullHelpString())
           )
-          val allowedFormatsSet = allowedFormatsList.toSet
-          val allowedHtml = Set("html", "xhtml")
 
-          if parsedMap.contains("--format") && formatVals.size > 1 && !parsedMap.contains("--output") then
-            Left(
-              "Error: If you specify more than one '--format' value you must also specify an '--output' value.\n" + usage
+        case error: ScallopException =>
+          throw ParsingStopped(
+            PipelineExit.Error(
+              s"Error: ${error.getMessage}\n\n${builder.getFullHelpString()}"
             )
-          else if parsedMap.contains("--html") && htmlVals.size != 1 then
-            Left("Error: '--html' requires exactly one value if provided.\n" + usage)
-          else if parsedMap.contains("--html") && !allowedHtml.contains(htmlVals.head) then
-            Left(s"Error: '--html' value must be one of: ${allowedHtml.mkString(", ")}.\n" + usage)
-          else if parsedMap.contains("--format") && !formatVals.subsetOf(allowedFormatsSet) then
-            val invalid = formatVals.diff(allowedFormatsSet)
-            Left(
-              s"Error: Invalid '--format' values: ${invalid.mkString(", ")}. Allowed values: ${allowedFormatsList
-                  .mkString(", ")}.\n" + usage
-            )
-          else if parsedMap.contains("--output") && outputVals.size != 1 then
-            Left("Error: '--output' requires exactly one value if provided.\n" + usage)
-          else if parsedMap.contains("--output") then
-            val outputPath = Paths.get(outputVals.head).toAbsolutePath
-            val parent = Option(outputPath.getParent).getOrElse(Paths.get(".").toAbsolutePath)
-            if !Files.exists(parent) || !Files.isDirectory(parent) then
-              Left(s"Error: '--output' parent directory does not exist: $parent.\n" + usage)
-            else if !Files.isWritable(parent) then
-              Left(s"Error: '--output' parent directory is not writable: $parent.\n" + usage)
-            else if outputPath.getFileName.toString.isEmpty || outputPath.getFileName.toString.matches("\\.*") then
-              Left("Error: '--output' must specify a valid, non-empty file name component.\n" + usage)
-            else Right((manifestFilename, parsedMap))
-          else if !(manifestFilename.endsWith(".xml") || manifestFilename.endsWith(".json")) then
-            Left("Error: Manifest filename must end with '.xml' or '.json'.\n" + usage)
-          else Right((manifestFilename, parsedMap.updated("--format", formatVals)))
-        }
+          )
 
-}
+        case other =>
+          throw other
+
+    verify()
+
+  /** Parse and validate command-line arguments.
+    *
+    * Right contains the manifest resource and effective argument map. Left contains either requested help or an error
+    * diagnostic.
+    *
+    * This method neither prints output nor terminates the JVM.
+    */
+  def parseArgs(
+      args: Seq[String]
+  ): Either[PipelineExit, (String, Map[String, Set[String]])] =
+    try
+      val config = new CliConfig(args)
+
+      val argMap = Map(
+        "--format" -> config.formats(),
+        "--html-extension" -> Set(config.htmlExtension())
+      ) ++ config.output.toOption.map(path => "--output" -> Set(path))
+
+      Right((config.manifestFilename(), argMap))
+    catch
+      case ParsingStopped(outcome) =>
+        Left(outcome)

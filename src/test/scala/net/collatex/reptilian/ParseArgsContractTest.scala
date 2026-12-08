@@ -4,6 +4,7 @@ import org.scalatest.funsuite.AnyFunSuite
 import java.nio.file.{Files, Path}
 import java.nio.file.attribute.PosixFilePermissions
 import scala.jdk.CollectionConverters.*
+import ParseArgs.PipelineExit
 
 class ParseArgsContractTest extends AnyFunSuite:
 
@@ -44,8 +45,12 @@ class ParseArgsContractTest extends AnyFunSuite:
 
   private def assertFailure(args: Seq[String]): Unit =
     ParseArgs.parseArgs(args) match
-      case Left(message) =>
+      case Left(PipelineExit.Error(message)) =>
         assert(message.trim.nonEmpty)
+
+      case Left(PipelineExit.Help(_)) =>
+        fail("Expected a parsing error, but received help")
+
       case Right(result) =>
         fail(s"Expected parsing failure, got: $result")
 
@@ -242,6 +247,7 @@ class ParseArgsContractTest extends AnyFunSuite:
         )
       do assertFailure(Seq(invalidManifest, "-o", output))
     }
+
   test("Additional unassociated positional arguments are rejected"):
     assertFailure(Seq(manifest, "another.json"))
 

@@ -43,44 +43,75 @@ def retrieveManifestJson(source: ManifestSource): Either[String, String] = {
   *   args: location of manifest and optional toggle for debug output
   * @return
   */
+
 @main def manifest(args: String*): Unit =
   val parsedValidated: Either[
-    String,
-    (AlignmentRibbon, Vector[TokenEnum], List[Siglum], List[String], List[Option[String]], Map[String, Set[String]])
+    PipelineExit,
+    (
+        AlignmentRibbon,
+        Vector[TokenEnum],
+        List[Siglum],
+        List[String],
+        List[Option[String]],
+        Map[String, Set[String]]
+    )
   ] =
     for {
-      ResolvedConfig(tokensPerWitnessLimit, tokenPattern, defaultColors, defaultPort) <- loadResolvedConfig()
-      // Parse args (two-step unpacking because Scala chokes on one-step version)
+      ResolvedConfig(
+        tokensPerWitnessLimit,
+        tokenPattern,
+        defaultColors,
+        defaultPort
+      ) <- loadResolvedConfig().left.map(PipelineExit.Error.apply)
+
       result <- parseArgs(args)
       (manifestPathString, argMap) = result
-      manifestData <- resolveManifestString(manifestPathString)
+
+      manifestData <- resolveManifestString(manifestPathString).left.map(PipelineExit.Error.apply)
+
       cfg = GtaBuilder.BuildConfig(tokensPerWitnessLimit, tokenPattern)
-      gTaBundle <- GtaBuilder.build(manifestData, cfg, defaultColors)
+
+      gTaBundle <- GtaBuilder.build(manifestData, cfg, defaultColors).left.map(PipelineExit.Error.apply)
+
       (gTa, displaySigla, colors, fonts) = gTaBundle
-      root = createAlignmentRibbon(gTa, argMap.getOrElse("--output", Set()), argMap.contains("--debug"))
+
+      root = createAlignmentRibbon(
+        gTa,
+        argMap.getOrElse("--output", Set.empty),
+        false
+      )
     } yield (root, gTa, displaySigla, colors, fonts, argMap)
 
   parsedValidated match
-    case Left(e) =>
-      System.err.println(e)
+    case Left(PipelineExit.Help(text)) =>
+      println(text)
+
+    case Left(PipelineExit.Error(message)) =>
+      System.err.println(message)
+      sys.exit(1)
 
     case Right((root, gTa, displaySigla, colors, fonts, argMap)) =>
       sanityLogging(root, gTa)
-      // TODO: (X)HTML formats should return XHTML vs HTML, with different media types, based on filename extension
-      // TODO: XML formats should have switch to include/suppress XML declaration
-      // TODO: Default to plain-text vertical table if no --format value supplied
-      // TODO: Currently writes only to stdout; implement writing to file system
-      System.err.println(argMap("--format"))
-      argMap("--format").foreach(f =>
-        val emitted = displayDispatch(root, gTa, displaySigla, colors, fonts, f)
-        emitted match {
+
+      // TODO: (X)HTML formats should return XHTML vs HTML,
+      // with different media types, based on filename extension.
+      // TODO: XML formats should have switch to include/suppress
+      // XML declaration.
+      // TODO: Currently writes only to stdout; implement writing
+      // to file system.
+
+      argMap("--format").foreach { f =>
+        val emitted =
+          displayDispatch(root, gTa, displaySigla, colors, fonts, f)
+
+        emitted match
           case Left(e) =>
             System.err.println(e)
+
           case Right(b) =>
             b.runForeach(chunk => System.out.write(chunk.toArray))
             System.out.flush()
-        }
-      )
+      }
 
 /** Resolves manifest location (input as string) as absolute path (if local) or URL (if remote)
   *
