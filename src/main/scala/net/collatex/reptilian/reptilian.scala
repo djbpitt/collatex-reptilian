@@ -6,6 +6,7 @@ import os.Path
 
 import java.net.{URI, URL}
 import scala.xml.*
+import java.io.PrintStream
 
 /** Mimic XPath normalize-space()
   *
@@ -42,73 +43,49 @@ def retrieveManifestJson(source: ManifestSource): Either[String, String] = {
   */
 
 @main def manifest(args: String*): Unit =
+  val exitCode = runCli(args, System.out, System.err)
+  if exitCode != 0 then sys.exit(exitCode)
+
+private[reptilian] def runCli(
+    args: Seq[String],
+    stdout: PrintStream,
+    stderr: PrintStream
+): Int =
   val parsedValidated: Either[
     PipelineExit,
-    (
-        AlignmentRibbon,
-        Vector[TokenEnum],
-        List[Siglum],
-        List[String],
-        List[Option[String]],
-        Map[String, Set[String]]
-    )
+    (AlignmentRibbon, Vector[TokenEnum], List[Siglum], List[String], List[Option[String]], Map[String, Set[String]])
   ] =
     for {
-      ResolvedConfig(
-        tokensPerWitnessLimit,
-        tokenPattern,
-        defaultColors,
-        _
-      ) <- loadResolvedConfig().left.map(PipelineExit.Error.apply)
-
+      ResolvedConfig(tokensPerWitnessLimit, tokenPattern, defaultColors, defaultPort) <-
+        loadResolvedConfig().left.map(PipelineExit.Error.apply)
       result <- parseArgs(args)
       (manifestPathString, argMap) = result
-
       manifestData <- resolveManifestString(manifestPathString).left.map(PipelineExit.Error.apply)
-
       cfg = GtaBuilder.BuildConfig(tokensPerWitnessLimit, tokenPattern)
-
       gTaBundle <- GtaBuilder.build(manifestData, cfg, defaultColors).left.map(PipelineExit.Error.apply)
-
       (gTa, displaySigla, colors, fonts) = gTaBundle
-
-      root = createAlignmentRibbon(
-        gTa,
-        argMap.getOrElse("--output", Set.empty),
-        false
-      )
+      root = createAlignmentRibbon(gTa, argMap.getOrElse("--output", Set.empty), false)
     } yield (root, gTa, displaySigla, colors, fonts, argMap)
 
   parsedValidated match
     case Left(PipelineExit.Help(text)) =>
-      println(text)
-
+      stdout.println(text)
+      0
     case Left(PipelineExit.Error(message)) =>
-      System.err.println(message)
-      sys.exit(1)
-
+      stderr.println(message)
+      1
     case Right((root, gTa, displaySigla, colors, fonts, argMap)) =>
       sanityLogging(root, gTa)
-
-      // TODO: (X)HTML formats should return XHTML vs HTML,
-      // with different media types, based on filename extension.
-      // TODO: XML formats should have switch to include/suppress
-      // XML declaration.
-      // TODO: Currently writes only to stdout; implement writing
-      // to file system.
-
+      // TODO (X)HTML formats based on extension, XML declaration switch, file system output
       argMap("--format").foreach { f =>
-        val emitted =
-          displayDispatch(root, gTa, displaySigla, colors, fonts, f)
-
+        val emitted = displayDispatch(root, gTa, displaySigla, colors, fonts, f)
         emitted match
-          case Left(e) =>
-            System.err.println(e)
-
+          case Left(e) => stderr.println(e)
           case Right(b) =>
-            b.runForeach(chunk => System.out.write(chunk.toArray))
-            System.out.flush()
+            b.runForeach(chunk => stdout.write(chunk.toArray))
+            stdout.flush()
       }
+      0
 
 /** Resolves manifest location (input as string) as absolute path (if local) or URL (if remote)
   *
