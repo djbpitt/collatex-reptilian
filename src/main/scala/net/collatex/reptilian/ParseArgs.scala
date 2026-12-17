@@ -42,7 +42,7 @@ object ParseArgs:
       "Multiple distinct output formats require an --output value. " +
       "See \"Allowed formats\" below."
 
-  /** Enforce occurrence cardinality before normalizing and deduplicating. */
+  /** Enforce occurrence cardinality without validating format vocabulary. */
   private val formatConverter: ValueConverter[Set[String]] =
     new ValueConverter[Set[String]]:
 
@@ -59,14 +59,7 @@ object ParseArgs:
             Left("--format requires at least one value")
 
           case (_, values) :: Nil =>
-            val invalid = values.filterNot(formatLookup.contains).distinct
-
-            if invalid.nonEmpty then
-              Left(
-                s"Invalid format values: ${invalid.mkString(", ")}. " +
-                  s"Allowed values: ${formatSpecs.map(_.spelling).mkString(", ")}"
-              )
-            else Right(Some(values.map(formatLookup).toSet))
+            Right(Some(values.toSet))
 
           case _ =>
             Left("--format may be specified only once")
@@ -159,7 +152,7 @@ object ParseArgs:
       name = "format",
       short = 'f',
       descr = formatDescription,
-      default = Some(Set(formatLookup("table"))),
+      default = Some(Set("table")),
       argName = "format"
     )(using formatConverter)
 
@@ -187,13 +180,24 @@ object ParseArgs:
       required = true
     )
 
+    /** Normalize validated format spellings and deduplicate aliases. */
+    def canonicalFormats: Set[String] =
+      formats().map(formatLookup)
+
     addValidation {
       if manifestFilename().endsWith(".json") then Right(())
       else Left("Manifest filename must end with '.json'")
     }
 
     addValidation {
-      if formats().size > 1 && output.toOption.isEmpty then
+      val invalid = formats().filterNot(formatLookup.contains)
+
+      if invalid.nonEmpty then
+        Left(
+          s"Invalid format values: ${invalid.toList.sorted.mkString(", ")}. " +
+            s"Allowed values: ${formatSpecs.map(_.spelling).mkString(", ")}"
+        )
+      else if canonicalFormats.size > 1 && output.toOption.isEmpty then
         Left("Multiple distinct output formats require an --output value")
       else Right(())
     }
@@ -237,7 +241,7 @@ object ParseArgs:
       val config = new CliConfig(args)
 
       val argMap = Map(
-        "--format" -> config.formats(),
+        "--format" -> config.canonicalFormats,
         "--html-extension" -> Set(config.htmlExtension())
       ) ++ config.output.toOption.map(path => "--output" -> Set(path))
 

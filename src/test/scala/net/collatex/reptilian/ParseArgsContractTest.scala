@@ -714,3 +714,58 @@ class ParseArgsContractTest extends AnyFunSuite:
     assertErrorWithHelp(
       Seq(manifest, "-f", "table", "svg")
     )
+
+  private def assertDiagnostic(
+                                args: Seq[String],
+                                expectedDiagnostic: String
+                              ): Unit =
+    ParseArgs.parseArgs(args) match
+      case Left(PipelineExit.Error(message)) =>
+        val diagnostic = message.linesIterator.next()
+        assert(
+          diagnostic.contains(expectedDiagnostic),
+          s"Unexpected diagnostic: $diagnostic"
+        )
+        ()
+
+      case Left(PipelineExit.Help(_)) =>
+        fail("Expected a parsing error, but received help")
+
+      case Right(result) =>
+        fail(s"Expected parsing failure, got: $result")
+
+  test("Unrecognized format is reported as an invalid format value"):
+    assertDiagnostic(
+      Seq(manifest, "-f", "nonsense"),
+      "Invalid format values: nonsense"
+    )
+
+  test("Unrecognized format after a valid format is reported correctly"):
+    assertDiagnostic(
+      Seq(manifest, "-f", "table", "nonsense"),
+      "Invalid format values: nonsense"
+    )
+
+  test("Unrecognized format before a valid format is reported correctly"):
+    assertDiagnostic(
+      Seq(manifest, "-f", "nonsense", "table"),
+      "Invalid format values: nonsense"
+    )
+
+  test("Unrecognized format before the manifest is reported correctly"):
+    assertDiagnostic(
+      Seq("-f", "nonsense", manifest),
+      "Invalid format values: nonsense"
+    )
+
+  test("Empty format option is reported as requiring a value"):
+    assertDiagnostic(
+      Seq(manifest, "-f"),
+      "--format requires at least one value"
+    )
+
+  test("Excess positional argument is reported as excess"):
+    assertDiagnostic(
+      Seq(manifest, "nonsense"),
+      "Excess arguments"
+    )
