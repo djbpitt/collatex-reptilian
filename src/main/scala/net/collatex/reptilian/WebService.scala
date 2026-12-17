@@ -105,7 +105,7 @@ object WebServer extends StrictLogging:
         val results = for { // Gta, List[Siglum]
           witnesses <- jsonToWitnessData(cfg, jsonInput)
           out <- buildFromWitnessData(witnesses, config.defaultColors)
-          root = createAlignmentRibbon(out.head, Set(), false)
+          root = createAlignmentRibbon(out.head)
         } yield (
           root,
           out

@@ -64,7 +64,7 @@ private[reptilian] def runCli(
       cfg = GtaBuilder.BuildConfig(tokensPerWitnessLimit, tokenPattern)
       gTaBundle <- GtaBuilder.build(manifestData, cfg, defaultColors).left.map(PipelineExit.Error.apply)
       (gTa, displaySigla, colors, fonts) = gTaBundle
-      root = createAlignmentRibbon(gTa, argMap.getOrElse("--output", Set.empty), false)
+      root = createAlignmentRibbon(gTa)
     } yield (root, gTa, displaySigla, colors, fonts, argMap)
 
   parsedValidated match
