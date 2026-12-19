@@ -3,6 +3,7 @@ package net.collatex.reptilian
 import java.nio.file.{Files, InvalidPathException, Paths}
 import org.rogach.scallop.*
 import org.rogach.scallop.exceptions.{Help, ScallopException}
+import net.collatex.reptilian.display.OutputFormat
 
 object ParseArgs:
 
@@ -11,31 +12,35 @@ object ParseArgs:
     case Help(text: String)
     case Error(message: String)
 
-  /** Accepted spelling, canonical value, and user-facing description. */
+  /** Accepted spelling, serialization format, and user-facing description. */
   private case class FormatSpec(
       spelling: String,
-      canonical: String,
+      format: OutputFormat,
       description: String
   )
 
   private val formatSpecs = Vector(
-    FormatSpec("ribbon", "ribbon", "Alignment ribbon (HTML)"),
-    FormatSpec("table", "table-h", "Plain-text table, horizontal (one row per witness) (default)"),
-    FormatSpec("table-h", "table-h", "Synonym for table"),
-    FormatSpec("table-v", "table-v", "Plain-text table, vertical (one column per witness)"),
-    FormatSpec("html-h", "html-h", "HTML table, horizontal (one row per witness)"),
-    FormatSpec("html-v", "html-v", "HTML table, vertical (one column per witness)"),
-    FormatSpec("json", "json", "JSON output"),
-    FormatSpec("dot", "dot", "Rhine delta (variant graph) in Graphviz DOT format"),
-    FormatSpec("svg", "svg", "Rhine delta (variant graph) as SVG (one reading per token)"),
-    FormatSpec("svg-rich", "svg-rich", "Rhine delta (variant graph) as SVG (one reading per witness per token)"),
-    FormatSpec("graphml", "graphml", "GraphML XML output"),
-    FormatSpec("tei", "tei", "TEI XML (parallel segmentation)"),
-    FormatSpec("xml", "xml", "XML output")
+    FormatSpec("ribbon", OutputFormat.Ribbon, "Alignment ribbon (HTML)"),
+    FormatSpec("table", OutputFormat.TableH, "Plain-text table, horizontal (one row per witness) (default)"),
+    FormatSpec("table-h", OutputFormat.TableH, "Synonym for table"),
+    FormatSpec("table-v", OutputFormat.TableV, "Plain-text table, vertical (one column per witness)"),
+    FormatSpec("html-h", OutputFormat.HtmlH, "HTML table, horizontal (one row per witness)"),
+    FormatSpec("html-v", OutputFormat.HtmlV, "HTML table, vertical (one column per witness)"),
+    FormatSpec("json", OutputFormat.Json, "JSON output"),
+    FormatSpec("dot", OutputFormat.Dot, "Rhine delta (variant graph) in Graphviz DOT format"),
+    FormatSpec("svg", OutputFormat.Svg, "Rhine delta (variant graph) as SVG (one reading per token)"),
+    FormatSpec(
+      "svg-rich",
+      OutputFormat.SvgRich,
+      "Rhine delta (variant graph) as SVG (one reading per witness per token)"
+    ),
+    FormatSpec("graphml", OutputFormat.GraphMl, "GraphML XML output"),
+    FormatSpec("tei", OutputFormat.Tei, "TEI XML (parallel segmentation)"),
+    FormatSpec("xml", OutputFormat.Xml, "XML output")
   )
 
-  private val formatLookup: Map[String, String] =
-    formatSpecs.map(spec => spec.spelling -> spec.canonical).toMap
+  private val formatLookup: Map[String, OutputFormat] =
+    formatSpecs.map(spec => spec.spelling -> spec.format).toMap
 
   private val formatDescription: String =
     "Space-separated list of output formats. " +
@@ -182,7 +187,7 @@ object ParseArgs:
     )
 
     /** Normalize validated format spellings and deduplicate aliases. */
-    def canonicalFormats: Set[String] =
+    def canonicalFormats: Set[OutputFormat] =
       formats().map(formatLookup)
 
     addValidation {
@@ -242,7 +247,7 @@ object ParseArgs:
       val config = new CliConfig(args)
 
       val argMap = Map(
-        "--format" -> config.canonicalFormats,
+        "--format" -> config.canonicalFormats.map(_.canonicalName),
         "--html-extension" -> Set(config.htmlExtension())
       ) ++ config.output.toOption.map(path => "--output" -> Set(path))
 
