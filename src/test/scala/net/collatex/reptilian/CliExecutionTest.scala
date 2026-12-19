@@ -85,3 +85,37 @@ class CliExecutionTest extends AnyFunSuite:
     assert(result.exitCode == 0)
     assert(result.stdout == expected)
     assert(result.stderr.isEmpty)
+
+  test("Explicit dot format produces DOT graph output"):
+    val result = execute(manifestPath, "-f", "dot")
+
+    assert(result.exitCode == 0)
+    assert(result.stderr.isEmpty)
+
+
+    val lines = result.stdout.linesIterator.map(_.trim).toVector
+
+    assert(lines.head == "digraph G {")
+    assert(lines.last == "}")
+
+    val expectedStatements = Set(
+      """-1.0 [label="[Start]"]""",
+      """0.0 [label="dummy content"]""",
+      """1.0 [label="a"]""",
+      """1.1 [label="b"]""",
+      """1.2 [label="c"]""",
+      """2147483647 [label="[End]"]""",
+      """-1.0 -> 0.0 [label="A, B, C"]""",
+      """0.0 -> 1.0 [label="A"]""",
+      """0.0 -> 1.1 [label="B"]""",
+      """0.0 -> 1.2 [label="C"]""",
+      """1.0 -> 2147483647 [label="A"]""",
+      """1.1 -> 2147483647 [label="B"]""",
+      """1.2 -> 2147483647 [label="C"]"""
+    )
+
+    val actualStatements =
+      lines.drop(1).dropRight(1).map(_.stripSuffix(";"))
+
+    assert(actualStatements.size == expectedStatements.size)
+    assert(actualStatements.toSet == expectedStatements)

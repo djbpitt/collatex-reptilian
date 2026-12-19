@@ -26,6 +26,7 @@ object ParseArgs:
     FormatSpec("html-h", "html-h", "HTML table, horizontal (one row per witness)"),
     FormatSpec("html-v", "html-v", "HTML table, vertical (one column per witness)"),
     FormatSpec("json", "json", "JSON output"),
+    FormatSpec("dot", "dot", "Rhine delta (variant graph) in Graphviz DOT format"),
     FormatSpec("svg", "svg", "Rhine delta (variant graph) as SVG (one reading per token)"),
     FormatSpec("svg-rich", "svg-rich", "Rhine delta (variant graph) as SVG (one reading per witness per token)"),
     FormatSpec("graphml", "graphml", "GraphML XML output"),

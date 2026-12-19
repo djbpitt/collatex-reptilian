@@ -18,6 +18,7 @@ class ParseArgsContractTest extends AnyFunSuite:
     "html-h" -> "html-h",
     "html-v" -> "html-v",
     "json" -> "json",
+    "dot" -> "dot",
     "svg" -> "svg",
     "svg-rich" -> "svg-rich",
     "graphml" -> "graphml",
