@@ -3,6 +3,7 @@ package net.collatex.reptilian
 import com.typesafe.scalalogging.{Logger, StrictLogging}
 import net.collatex.reptilian.GtaBuilder.{BuildConfig, JsonDataForAlignment, buildFromWitnessData, jsonToWitnessData}
 import net.collatex.reptilian.display.DisplayFunctions.*
+import net.collatex.reptilian.display.OutputFormat
 import ox.*
 import sttp.model.HeaderNames
 import sttp.shared.Identity
@@ -54,22 +55,26 @@ def createEndpointId(endpointDataInstance: EndpointDataInstance): sttp.tapir.end
   ) // fixed header for cache control (.out(header(HeaderNames.CacheControl, "no-cache")))
   .errorOut(stringBody) // fixed error handler (.errorOut(stringBody))
 
-case class EndpointDataInstance(path: String, codec: CodecFormat)
+case class EndpointDataInstance(
+    path: String,
+    codec: CodecFormat,
+    format: OutputFormat
+)
 
 val endpointData: Seq[EndpointDataInstance] = Seq(
-  EndpointDataInstance("xml", CodecFormat.Xml()),
-  EndpointDataInstance("tei", CustomCodecs.tei),
-  EndpointDataInstance("graphml", CustomCodecs.graphml),
-  EndpointDataInstance("svg", CustomCodecs.svg),
-  EndpointDataInstance("svg-rich", CustomCodecs.svg),
-  EndpointDataInstance("ribbon", CustomCodecs.xhtml),
-  EndpointDataInstance("html-h", CustomCodecs.xhtml),
-  EndpointDataInstance("html-v", CustomCodecs.xhtml),
-  EndpointDataInstance("dot", CustomCodecs.dot),
-  EndpointDataInstance("json", CodecFormat.Json()),
-  EndpointDataInstance("table-h", CodecFormat.TextPlain()),
-  EndpointDataInstance("table", CodecFormat.TextPlain()),
-  EndpointDataInstance("table-v", CodecFormat.TextPlain())
+  EndpointDataInstance("xml", CodecFormat.Xml(), OutputFormat.Xml),
+  EndpointDataInstance("tei", CustomCodecs.tei, OutputFormat.Tei),
+  EndpointDataInstance("graphml", CustomCodecs.graphml, OutputFormat.GraphMl),
+  EndpointDataInstance("svg", CustomCodecs.svg, OutputFormat.Svg),
+  EndpointDataInstance("svg-rich", CustomCodecs.svg, OutputFormat.SvgRich),
+  EndpointDataInstance("ribbon", CustomCodecs.xhtml, OutputFormat.Ribbon),
+  EndpointDataInstance("html-h", CustomCodecs.xhtml, OutputFormat.HtmlH),
+  EndpointDataInstance("html-v", CustomCodecs.xhtml, OutputFormat.HtmlV),
+  EndpointDataInstance("dot", CustomCodecs.dot, OutputFormat.Dot),
+  EndpointDataInstance("json", CodecFormat.Json(), OutputFormat.Json),
+  EndpointDataInstance("table-h", CodecFormat.TextPlain(), OutputFormat.TableH),
+  EndpointDataInstance("table", CodecFormat.TextPlain(), OutputFormat.TableH),
+  EndpointDataInstance("table-v", CodecFormat.TextPlain(), OutputFormat.TableV)
 )
 
 object WebServer extends StrictLogging:
@@ -119,9 +124,7 @@ object WebServer extends StrictLogging:
             val ar = x.head
             val gTa = x._2.head
             val sigla = x._2._2 // TODO: WTF
-            val xmlResult =
-              displayDispatch(ar, gTa, sigla, config.defaultColors, List(), newItem.path)
-            xmlResult
+            displayDispatch(ar, gTa, sigla, config.defaultColors, List(), newItem.format)
         }
       else Left("Input data cannot be expressed as XML (invalid characters)")
     }

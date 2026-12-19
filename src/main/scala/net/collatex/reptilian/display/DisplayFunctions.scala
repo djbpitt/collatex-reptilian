@@ -52,16 +52,22 @@ import scala.xml.{Elem, Node}
 
 object DisplayFunctions {
 
-  /** Create all requested outputs
+  /** Serialize an alignment in the requested output format.
     *
     * @param root
     *   AlignmentRibbon
     * @param gTa
     *   Global token array as Vector[TokenEnum]
     * @param displaySigla
-    *   List of user-oriented siglum values for output (internal sigla are zero-based consecutive integers)
+    *   List of user-oriented siglum values for output
     * @param displayColors
     *   List of colors for alignment ribbon (user-supplied or default)
+    * @param fonts
+    *   Optional font specifications for individual witnesses
+    * @param format
+    *   Serialization format
+    * @return
+    *   Serialization error or flow of byte chunks
     */
   def displayDispatch(
       root: AlignmentRibbon,
@@ -69,25 +75,34 @@ object DisplayFunctions {
       displaySigla: List[Siglum],
       displayColors: List[String],
       fonts: List[Option[String]],
-      format: String
+      format: OutputFormat
   ): Either[String, Flow[Chunk[Byte]]] =
     format match {
-      case "table" | "table-h" => emitTableHorizontal(root, displaySigla, gTa)
-      case "flow"              => emitTableHorizontalFlow(root, displaySigla, gTa)
-      case "table-v"           => emitTableVertical(root, displaySigla, gTa)
-      case "html-h"            => // API: application/xhtml+xml
-        // TODO: Support user-specified colors and fonts for HTML tables (horizontal and vertical)
+      case OutputFormat.TableH =>
+        emitTableHorizontal(root, displaySigla, gTa)
+      case OutputFormat.TableV =>
+        emitTableVertical(root, displaySigla, gTa)
+      case OutputFormat.HtmlH =>
+        // TODO: Support user-specified colors and fonts for HTML tables
         emitTableHorizontalHTML(root, displaySigla, gTa)
-      case "html-v"   => emitTableVerticalHTML(root, displaySigla, gTa)
-      case "ribbon"   => emitAlignmentRibbon(root, displaySigla, displayColors, fonts)
-      case "dot"      => emitDot(root, displaySigla)
-      case "svg"      => emitSvgGraph(root, displaySigla)
-      case "svg-rich" => emitSvgGraph(root, displaySigla, true)
-      case "json"     => emitJson(root, displaySigla)
-      case "graphml"  => emitGraphMl(root, displaySigla)
-      case "tei"      => emitTeiXml(root, displaySigla)
-      case "xml"      => emitXml(root, displaySigla)
-      case _          => Left("Output method not (yet) implemented")
+      case OutputFormat.HtmlV =>
+        emitTableVerticalHTML(root, displaySigla, gTa)
+      case OutputFormat.Ribbon =>
+        emitAlignmentRibbon(root, displaySigla, displayColors, fonts)
+      case OutputFormat.Dot =>
+        emitDot(root, displaySigla)
+      case OutputFormat.Svg =>
+        emitSvgGraph(root, displaySigla)
+      case OutputFormat.SvgRich =>
+        emitSvgGraph(root, displaySigla, true)
+      case OutputFormat.Json =>
+        emitJson(root, displaySigla)
+      case OutputFormat.GraphMl =>
+        emitGraphMl(root, displaySigla)
+      case OutputFormat.Tei =>
+        emitTeiXml(root, displaySigla)
+      case OutputFormat.Xml =>
+        emitXml(root, displaySigla)
     }
 
   /** Helper function (pads right with spaces) for plain text table output

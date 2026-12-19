@@ -301,7 +301,7 @@ class displayfunctionsTest extends AnyFunSuite with Checkpoints:
       ListBuffer.from(aps)
     )
     val xmlResult =
-      displayDispatch(ar, gTa, List(Siglum("Ronald"), Siglum("David")), List(), List(), "xml")
+      displayDispatch(ar, gTa, List(Siglum("Ronald"), Siglum("David")), List(), List(), OutputFormat.Xml)
     xmlResult match {
       case Left(e)  => fail(s"Failed with $e")
       case Right(x) =>

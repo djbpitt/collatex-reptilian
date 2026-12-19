@@ -1,6 +1,7 @@
 package net.collatex.reptilian
 
 import net.collatex.reptilian.ParseArgs.*
+import net.collatex.reptilian.display.OutputFormat
 import net.collatex.reptilian.display.DisplayFunctions.displayDispatch
 import os.Path
 
@@ -77,8 +78,16 @@ private[reptilian] def runCli(
     case Right((root, gTa, displaySigla, colors, fonts, argMap)) =>
       sanityLogging(root, gTa)
       // TODO (X)HTML formats based on extension, XML declaration switch, file system output
-      argMap("--format").foreach { f =>
-        val emitted = displayDispatch(root, gTa, displaySigla, colors, fonts, f)
+      argMap("--format").foreach { name =>
+        val format = OutputFormat
+          .fromCanonicalName(name)
+          .getOrElse(
+            throw new IllegalStateException(
+              s"Unexpected canonical output format: $name"
+            )
+          )
+        val emitted =
+          displayDispatch(root, gTa, displaySigla, colors, fonts, format)
         emitted match
           case Left(e) => stderr.println(e)
           case Right(b) =>

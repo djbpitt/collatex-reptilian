@@ -14,3 +14,7 @@ enum OutputFormat(val canonicalName: String):
   case GraphMl extends OutputFormat("graphml")
   case Tei extends OutputFormat("tei")
   case Xml extends OutputFormat("xml")
+
+object OutputFormat:
+  def fromCanonicalName(name: String): Option[OutputFormat] =
+    values.find(_.canonicalName == name)
