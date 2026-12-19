@@ -149,6 +149,7 @@ object DisplayFunctions {
       )
       .intersperse(Flow.fromValues("\n"))
       .flatten
+      .concat(Flow.fromValues("\n"))
     val byteFlow = stringFlow.map(s => Chunk.fromArray(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
     Right(byteFlow)
 
@@ -197,7 +198,7 @@ object DisplayFunctions {
       }
     val stringFlow = Flow
       .fromValues(
-        rows.mkString("\n")
+        rows.mkString("", "\n", "\n")
       )
     val byteFlow = stringFlow.map(s => Chunk.fromArray(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
     Right(byteFlow)
@@ -247,7 +248,7 @@ object DisplayFunctions {
       }
     val stringFlow = Flow
       .fromValues(
-        rows.mkString("\n")
+        rows.mkString("", "\n", "\n")
       )
     val byteFlow = stringFlow.map(s => Chunk.fromArray(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
     Right(byteFlow)
@@ -335,7 +336,7 @@ object DisplayFunctions {
     </html>
     val xmlDeclaration: String = """<?xml version="1.0" encoding="UTF-8"?>"""
     val doctypeDeclaration: String = """<!DOCTYPE html>"""
-    val finalXml: String = s"""$xmlDeclaration\n$doctypeDeclaration\n${htmlDoc.toString}"""
+    val finalXml: String = s"""$xmlDeclaration\n$doctypeDeclaration\n${htmlDoc.toString}\n"""
     val stringFlow = Flow
       .fromValues(
         finalXml
@@ -423,7 +424,7 @@ object DisplayFunctions {
 
     val xmlDeclaration: String = """<?xml version="1.0" encoding="UTF-8"?>"""
     val doctypeDeclaration: String = """<!DOCTYPE html>"""
-    val finalXml: String = s"""$xmlDeclaration\n$doctypeDeclaration\n${htmlDoc.toString}"""
+    val finalXml: String = s"""$xmlDeclaration\n$doctypeDeclaration\n${htmlDoc.toString}\n"""
     val stringFlow = Flow
       .fromValues(
         finalXml
@@ -457,7 +458,7 @@ object DisplayFunctions {
     // val doctypeHtml: DocType = DocType("html")
     val doctypeDeclaration: String = """<!DOCTYPE html>"""
     val horizontalRibbons: Node = createHorizontalRibbons(alignment, displaySigla, displayColors, fonts)
-    val finalXml: String = s"""$xmlDeclaration\n$doctypeDeclaration\n${horizontalRibbons.toString}"""
+    val finalXml: String = s"""$xmlDeclaration\n$doctypeDeclaration\n${horizontalRibbons.toString}\n"""
     val stringFlow = Flow
       .fromValues(
         finalXml
@@ -482,7 +483,7 @@ object DisplayFunctions {
       displaySigla: List[Siglum],
       rich: Boolean = false
   ): Either[String, Flow[Chunk[Byte]]] = {
-    val dot = createDotString(alignment, displaySigla, rich)
+    val dot = createDotString(alignment, displaySigla, rich) + "\n"
     val stringFlow = Flow
       .fromValues(
         dot
@@ -740,7 +741,7 @@ A [shape="plain"; label=<
       "table" -> Arr(tableJson*)
     )
 
-    val renderedJson = ujson.write(jsonRoot, indent = 2)
+    val renderedJson = ujson.write(jsonRoot, indent = 2) + "\n"
     val stringFlow = Flow
       .fromValues(
         renderedJson

@@ -80,7 +80,7 @@ class CliExecutionTest extends AnyFunSuite:
     val expected =
       """A | dummy content  | A
         |B | dummy content  | B
-        |C | dummy content  | C""".stripMargin
+        |C | dummy content  | C""".stripMargin + "\n"
 
     assert(result.exitCode == 0)
     assert(result.stdout == expected)
