@@ -12,6 +12,21 @@ object ParseArgs:
     case Help(text: String)
     case Error(message: String)
 
+  enum HtmlExtension(val extension: String):
+    case Html  extends HtmlExtension("html")
+    case Xhtml extends HtmlExtension("xhtml")
+
+  /** Validated, effective command-line options. */
+  case class CliOptions(
+      manifestFilename: String,
+      formats: Set[OutputFormat],
+      htmlExtension: HtmlExtension,
+      output: Option[String]
+  )
+
+  private val htmlExtensionLookup: Map[String, HtmlExtension] =
+    HtmlExtension.values.map(value => value.extension -> value).toMap
+
   /** Accepted spelling, serialization format, and user-facing description. */
   private case class FormatSpec(
       spelling: String,
@@ -163,12 +178,12 @@ object ParseArgs:
     )(using formatConverter)
 
     val htmlExtension: ScallopOption[String] = choice(
-      choices = Seq("html", "xhtml"),
+      choices = HtmlExtension.values.toSeq.map(_.extension),
       name = "html-extension",
       short = 'e',
       descr = "Filename extension for HTML output: html (default) or xhtml. " +
         "Ignored unless an HTML output format is requested.",
-      default = Some("html"),
+      default = Some(HtmlExtension.Html.extension),
       argName = "extension"
     )
 
@@ -235,23 +250,24 @@ object ParseArgs:
 
   /** Parse and validate command-line arguments.
     *
-    * Right contains the manifest resource and effective argument map. Left contains either requested help or an error
-    * diagnostic.
+    * Right contains the validated, effective CLI options. Left contains either requested help or an error diagnostic.
     *
     * This method neither prints output nor terminates the JVM.
     */
   def parseArgs(
       args: Seq[String]
-  ): Either[PipelineExit, (String, Map[String, Set[String]])] =
+  ): Either[PipelineExit, CliOptions] =
     try
       val config = new CliConfig(args)
 
-      val argMap = Map(
-        "--format" -> config.canonicalFormats.map(_.canonicalName),
-        "--html-extension" -> Set(config.htmlExtension())
-      ) ++ config.output.toOption.map(path => "--output" -> Set(path))
-
-      Right((config.manifestFilename(), argMap))
+      Right(
+        CliOptions(
+          manifestFilename = config.manifestFilename(),
+          formats = config.canonicalFormats,
+          htmlExtension = htmlExtensionLookup(config.htmlExtension()),
+          output = config.output.toOption
+        )
+      )
     catch
       case ParsingStopped(outcome) =>
         Left(outcome)

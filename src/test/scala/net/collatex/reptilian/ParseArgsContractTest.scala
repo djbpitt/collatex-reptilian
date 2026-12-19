@@ -4,45 +4,39 @@ import org.scalatest.funsuite.AnyFunSuite
 import java.nio.file.{Files, Path}
 import java.nio.file.attribute.PosixFilePermissions
 import scala.jdk.CollectionConverters.*
-import ParseArgs.PipelineExit
+import ParseArgs.{CliOptions, HtmlExtension, PipelineExit}
+import net.collatex.reptilian.display.OutputFormat
 
 class ParseArgsContractTest extends AnyFunSuite:
 
   private val manifest = "manifest.json"
 
   private val supportedFormats = Vector(
-    "ribbon" -> "ribbon",
-    "table" -> "table-h",
-    "table-h" -> "table-h",
-    "table-v" -> "table-v",
-    "html-h" -> "html-h",
-    "html-v" -> "html-v",
-    "json" -> "json",
-    "dot" -> "dot",
-    "svg" -> "svg",
-    "svg-rich" -> "svg-rich",
-    "graphml" -> "graphml",
-    "tei" -> "tei",
-    "xml" -> "xml"
+    "ribbon" -> OutputFormat.Ribbon,
+    "table" -> OutputFormat.TableH,
+    "table-h" -> OutputFormat.TableH,
+    "table-v" -> OutputFormat.TableV,
+    "html-h" -> OutputFormat.HtmlH,
+    "html-v" -> OutputFormat.HtmlV,
+    "json" -> OutputFormat.Json,
+    "dot" -> OutputFormat.Dot,
+    "svg" -> OutputFormat.Svg,
+    "svg-rich" -> OutputFormat.SvgRich,
+    "graphml" -> OutputFormat.GraphMl,
+    "tei" -> OutputFormat.Tei,
+    "xml" -> OutputFormat.Xml
   )
 
   private def assertSuccess(
       args: Seq[String],
       expectedManifest: String = manifest,
-      formats: Set[String] = Set("table-h"),
-      htmlExtension: String = "html",
+      formats: Set[OutputFormat] = Set(OutputFormat.TableH),
+      htmlExtension: HtmlExtension = HtmlExtension.Html,
       output: Option[String] = None
   ) =
-    val expectedMap =
-      Map(
-        "--format" -> formats,
-        "--html-extension" -> Set(htmlExtension)
-      ) ++ output.map(path => "--output" -> Set(path))
+    val expected = CliOptions(expectedManifest, formats, htmlExtension, output)
 
-    assert(
-      ParseArgs.parseArgs(args) ==
-        Right((expectedManifest, expectedMap))
-    )
+    assert(ParseArgs.parseArgs(args) == Right(expected))
 
   private def assertFailure(args: Seq[String]) =
     ParseArgs.parseArgs(args) match
@@ -86,13 +80,13 @@ class ParseArgsContractTest extends AnyFunSuite:
   test("An explicit format does not affect the HTML extension default"):
     assertSuccess(
       Seq(manifest, "-f", "svg"),
-      formats = Set("svg")
+      formats = Set(OutputFormat.Svg)
     )
 
   test("An explicit HTML extension does not affect the format default"):
     assertSuccess(
       Seq(manifest, "-e", "xhtml"),
-      htmlExtension = "xhtml"
+      htmlExtension = HtmlExtension.Xhtml
     )
 
   test("Supplying an output path does not affect defaults"):
@@ -108,7 +102,7 @@ class ParseArgsContractTest extends AnyFunSuite:
   // Supported formats and canonical names
 
   for (input, canonical) <- supportedFormats do
-    test(s"Format '$input' resolves to '$canonical'"):
+    test(s"Format '$input' resolves to '${canonical.canonicalName}'"):
       assertSuccess(
         Seq(manifest, "-f", input),
         formats = Set(canonical)
@@ -135,8 +129,8 @@ class ParseArgsContractTest extends AnyFunSuite:
             outputSwitch,
             output
           ),
-          formats = Set("html-h"),
-          htmlExtension = "xhtml",
+          formats = Set(OutputFormat.HtmlH),
+          htmlExtension = HtmlExtension.Xhtml,
           output = Some(output)
         )
     }
@@ -153,8 +147,8 @@ class ParseArgsContractTest extends AnyFunSuite:
       for permutation <- options.permutations do
         assertSuccess(
           Seq(manifest) ++ permutation.flatten,
-          formats = Set("html-h"),
-          htmlExtension = "xhtml",
+          formats = Set(OutputFormat.HtmlH),
+          htmlExtension = HtmlExtension.Xhtml,
           output = Some(output)
         )
     }
@@ -166,7 +160,7 @@ class ParseArgsContractTest extends AnyFunSuite:
       val output = directory.resolve("collation").toString
       assertSuccess(
         Seq(manifest, "-f", "table", "svg", "tei", "-o", output),
-        formats = Set("table-h", "svg", "tei"),
+        formats = Set(OutputFormat.TableH, OutputFormat.Svg, OutputFormat.Tei),
         output = Some(output)
       )
       ()
@@ -206,20 +200,20 @@ class ParseArgsContractTest extends AnyFunSuite:
           "-o",
           output
         ),
-        formats = Set("table-h", "svg"),
+        formats = Set(OutputFormat.TableH, OutputFormat.Svg),
         output = Some(output)
       )
       ()
     }
 
-  test("Format ordering does not affect the compatibility map"):
+  test("Format ordering does not affect the parsed options"):
     withTempDirectory { directory =>
       val output = directory.resolve("collation").toString
 
       for values <- Vector("table", "svg", "tei").permutations do
         assertSuccess(
           Seq(manifest, "-f") ++ values ++ Seq("-o", output),
-          formats = Set("table-h", "svg", "tei"),
+          formats = Set(OutputFormat.TableH, OutputFormat.Svg, OutputFormat.Tei),
           output = Some(output)
         )
     }
@@ -380,10 +374,10 @@ class ParseArgsContractTest extends AnyFunSuite:
       ()
     }
 
-  for extension <- Seq("html", "xhtml") do
-    test(s"HTML extension '$extension' is accepted"):
+  for (spelling, extension) <- Seq("html" -> HtmlExtension.Html, "xhtml" -> HtmlExtension.Xhtml) do
+    test(s"HTML extension '$spelling' is accepted"):
       assertSuccess(
-        Seq(manifest, "-e", extension),
+        Seq(manifest, "-e", spelling),
         htmlExtension = extension
       )
 
@@ -394,8 +388,8 @@ class ParseArgsContractTest extends AnyFunSuite:
   test("HTML extension may be specified for non-HTML output"):
     assertSuccess(
       Seq(manifest, "-f", "svg", "-e", "xhtml"),
-      formats = Set("svg"),
-      htmlExtension = "xhtml"
+      formats = Set(OutputFormat.Svg),
+      htmlExtension = HtmlExtension.Xhtml
     )
 
   // Unknown and obsolete switches

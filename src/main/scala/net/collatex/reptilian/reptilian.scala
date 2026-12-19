@@ -1,7 +1,6 @@
 package net.collatex.reptilian
 
 import net.collatex.reptilian.ParseArgs.*
-import net.collatex.reptilian.display.OutputFormat
 import net.collatex.reptilian.display.DisplayFunctions.displayDispatch
 import os.Path
 
@@ -39,7 +38,7 @@ def retrieveManifestJson(source: ManifestSource): Either[String, String] = {
 /** Obtain input via manifest and process
   *
   * @param args
-  *   args: location of manifest and optional toggle for debug output
+  *   args: manifest location and optional CLI switches
   * @return
   */
 
@@ -54,19 +53,18 @@ private[reptilian] def runCli(
 ): Int =
   val parsedValidated: Either[
     PipelineExit,
-    (AlignmentRibbon, Vector[TokenEnum], List[Siglum], List[String], List[Option[String]], Map[String, Set[String]])
+    (AlignmentRibbon, Vector[TokenEnum], List[Siglum], List[String], List[Option[String]], CliOptions)
   ] =
     for {
       ResolvedConfig(tokensPerWitnessLimit, tokenPattern, defaultColors, defaultPort) <-
         loadResolvedConfig().left.map(PipelineExit.Error.apply)
-      result <- parseArgs(args)
-      (manifestPathString, argMap) = result
-      manifestData <- resolveManifestString(manifestPathString).left.map(PipelineExit.Error.apply)
+      cliOptions <- parseArgs(args)
+      manifestData <- resolveManifestString(cliOptions.manifestFilename).left.map(PipelineExit.Error.apply)
       cfg = GtaBuilder.BuildConfig(tokensPerWitnessLimit, tokenPattern)
       gTaBundle <- GtaBuilder.build(manifestData, cfg, defaultColors).left.map(PipelineExit.Error.apply)
       (gTa, displaySigla, colors, fonts) = gTaBundle
       root = createAlignmentRibbon(gTa)
-    } yield (root, gTa, displaySigla, colors, fonts, argMap)
+    } yield (root, gTa, displaySigla, colors, fonts, cliOptions)
 
   parsedValidated match
     case Left(PipelineExit.Help(text)) =>
@@ -75,17 +73,10 @@ private[reptilian] def runCli(
     case Left(PipelineExit.Error(message)) =>
       stderr.println(message)
       1
-    case Right((root, gTa, displaySigla, colors, fonts, argMap)) =>
+    case Right((root, gTa, displaySigla, colors, fonts, cliOptions)) =>
       sanityLogging(root, gTa)
       // TODO (X)HTML formats based on extension, XML declaration switch, file system output
-      argMap("--format").foreach { name =>
-        val format = OutputFormat
-          .fromCanonicalName(name)
-          .getOrElse(
-            throw new IllegalStateException(
-              s"Unexpected canonical output format: $name"
-            )
-          )
+      cliOptions.formats.foreach { format =>
         val emitted =
           displayDispatch(root, gTa, displaySigla, colors, fonts, format)
         emitted match
