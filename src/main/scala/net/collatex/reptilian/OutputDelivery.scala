@@ -6,6 +6,8 @@ import java.nio.file.{Files, Paths}
 import ox.Chunk
 import ox.flow.Flow
 import scala.util.Using
+import java.io.PrintStream
+import scala.util.Try
 
 /** Construct output filenames and deliver serialized output. */
 object OutputDelivery:
@@ -71,3 +73,32 @@ object OutputDelivery:
     }.toEither.left.map { error =>
       s"Failed to deliver output to '$filename': ${error.getMessage}"
     }
+
+  /** Deliver serialized byte chunks to a caller-supplied stdout stream.
+    *
+    * Consumes the flow incrementally and preserves its bytes exactly. Flushes the stream on success but does not close
+    * it, since the caller retains ownership.
+    *
+    * Detects both exceptions during flow consumption and errors recorded internally by PrintStream.
+    *
+    * @param stdout
+    *   Caller-supplied output stream
+    * @param content
+    *   Flow of serialized byte chunks
+    * @return
+    *   Right(()) on success or Left containing an error diagnostic
+    */
+  def writeToStdout(
+      stdout: PrintStream,
+      content: Flow[Chunk[Byte]]
+  ): Either[String, Unit] =
+    Try {
+      content.runForeach(chunk => stdout.write(chunk.toArray))
+      stdout.checkError() /* PrintStream swallows errors, so check */
+    }.toEither match /* Matches on try result, all failure is returned to user as Left() */
+      case Left(error) =>
+        Left(s"Failed to deliver output to stdout: ${error.getMessage}")
+      case Right(true) =>
+        Left("Failed to deliver output to stdout: output stream reported an error")
+      case Right(false) =>
+        Right(())
