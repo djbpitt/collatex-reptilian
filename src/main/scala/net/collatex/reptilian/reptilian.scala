@@ -2,10 +2,13 @@ package net.collatex.reptilian
 
 import net.collatex.reptilian.ParseArgs.*
 import net.collatex.reptilian.display.DisplayFunctions.displayDispatch
+import net.collatex.reptilian.OutputDelivery.*
+
 import os.Path
+import scala.util.Try
+import scala.xml.*
 
 import java.net.{URI, URL}
-import scala.xml.*
 import java.io.PrintStream
 
 /** Mimic XPath normalize-space()
@@ -56,7 +59,7 @@ private[reptilian] def runCli(
     (AlignmentRibbon, Vector[TokenEnum], List[Siglum], List[String], List[Option[String]], CliOptions)
   ] =
     for {
-      ResolvedConfig(tokensPerWitnessLimit, tokenPattern, defaultColors, defaultPort) <-
+      ResolvedConfig(tokensPerWitnessLimit, tokenPattern, defaultColors, _) <-
         loadResolvedConfig().left.map(PipelineExit.Error.apply)
       cliOptions <- parseArgs(args)
       manifestData <- resolveManifestString(cliOptions.manifestFilename).left.map(PipelineExit.Error.apply)
@@ -75,17 +78,36 @@ private[reptilian] def runCli(
       1
     case Right((root, gTa, displaySigla, colors, fonts, cliOptions)) =>
       sanityLogging(root, gTa)
-      // TODO (X)HTML formats based on extension, XML declaration switch, file system output
-      cliOptions.formats.foreach { format =>
-        val emitted =
-          displayDispatch(root, gTa, displaySigla, colors, fonts, format)
-        emitted match
-          case Left(e) => stderr.println(e)
-          case Right(b) =>
-            b.runForeach(chunk => stdout.write(chunk.toArray))
-            stdout.flush()
+
+      val results = cliOptions.formats.toList
+        .sortBy(_.canonicalName)
+        .map { format =>
+          val emitted =
+            Try(
+              displayDispatch(root, gTa, displaySigla, colors, fonts, format)
+            ).toEither.left.map(error => s"Serialization failed: ${error.getMessage}").flatten
+
+          val delivered = emitted.flatMap { content =>
+            cliOptions.output match
+              case None =>
+                writeToStdout(stdout, content)
+              case Some(basePath) =>
+                val filename =
+                  outputFilename(basePath, format, cliOptions.htmlExtension)
+                writeToFile(filename, content)
+          }
+
+          delivered.left.map { error =>
+            s"Error [${format.canonicalName}]: $error"
+          }
+        }
+
+      results.foreach {
+        case Left(error) => stderr.println(error)
+        case Right(_)    => ()
       }
-      0
+
+      if results.exists(_.isLeft) then 1 else 0
 
 /** Resolves manifest location (input as string) as absolute path (if local) or URL (if remote)
   *
