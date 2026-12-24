@@ -13,7 +13,7 @@ object ParseArgs:
     case Error(message: String)
 
   enum HtmlExtension(val extension: String):
-    case Html  extends HtmlExtension("html")
+    case Html extends HtmlExtension("html")
     case Xhtml extends HtmlExtension("xhtml")
 
   /** Validated, effective command-line options. */
@@ -191,7 +191,8 @@ object ParseArgs:
       name = "output",
       short = 'o',
       descr = "Base path for output files. The parent directory must exist " +
-        "and be writable. Output filename extensions are appended automatically.",
+        "and be writable. Output filename extensions are appended automatically. " +
+        "If omitted, output is written to stdout.",
       argName = "base-path"
     )
 
