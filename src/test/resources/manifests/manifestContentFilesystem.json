@@ -1,0 +1,6 @@
+{
+  "witnesses": [
+    { "id": "A", "contentFilesystem": "witness-a.txt" },
+    { "id": "B", "contentFilesystem": "witness-b.txt" }
+  ]
+}
