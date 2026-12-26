@@ -20,7 +20,7 @@ object GtaBuilder:
     java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFC).normalizeSpace.toLowerCase
 
   // Emit tokens from raw strings (assign w/g, build Token)
-  private def emitFromStrings(raws: Iterator[String], witIndex: Int, startG: Int): Vector[TokenEnum] =
+  def emitFromStrings(raws: Iterator[String], witIndex: Int, startG: Int): Vector[TokenEnum] =
     val result = raws.zipWithIndex.map { (rawT, localTokenOffset) =>
       TokenEnum.Token(
         rawT,
@@ -34,7 +34,7 @@ object GtaBuilder:
 
   // Emit tokens from provided JSON object (ujson.Value of type JSON array)
   // Create `n` if needed, preserve `other`
-  private def emitFromProvided(tokens: Seq[Value], witIndex: Int, startG: Int): Vector[TokenEnum] =
+  def emitFromProvided(tokens: Seq[Value], witIndex: Int, startG: Int): Vector[TokenEnum] =
     val result = tokens.arr.zipWithIndex.map { (jsonToken, localTokenOffset) =>
       val t: String = jsonToken.obj("t").str
       val n: String =
@@ -68,7 +68,8 @@ object GtaBuilder:
         for
           _ <- validateJson(source)
           json <- retrieveManifestJson(source)
-          witnesses <- jsonToWitnessData(json, cfg)
+          jd = read[JsonDataForAlignment](json)
+          witnesses <- jsonToWitnessData(cfg, jd)
           out <- buildFromWitnessData(witnesses, defaultColors)
         yield out
 
@@ -158,7 +159,7 @@ object GtaBuilder:
       val gCounter = 0
       val out = witTokenStrings.zipWithIndex
         .foldLeft(Vector.empty[WitnessData]) { (acc, current) =>
-          val (currentBs, currentWitOffset): (BufferedSource, Int) = current // current witness data as buffered string
+          val (currentBs, currentWitOffset) = current: (BufferedSource, Int) // current witness data as buffered string
           val currentFont: Option[String] =
             ((manifest \ "_")(currentWitOffset) \ "@font").headOption.map(_.text).orElse(rootFontOpt)
           val currentSiglum: Siglum = Siglum(allSigla(currentWitOffset).head.text) // current siglum
@@ -202,20 +203,19 @@ object GtaBuilder:
     * Tokens are represented as a sequence of JSON values to accommodate the optional `other` property, the keys for
     * which cannot be predicted, and therefore cannot be represented directly as case class property names
     */
-  private case class WitObj(
+  case class WitObj(
       id: String,
       font: Option[String] = None,
       color: Option[String] = None,
       content: Option[String] = None,
       tokens: Option[Seq[ujson.Value]] = None // Value, not Obj
   ) derives ReadWriter
-  private case class JsonDataForAlignment(font: Option[String] = None, witnesses: Seq[WitObj]) derives ReadWriter
+  case class JsonDataForAlignment(font: Option[String] = None, witnesses: Seq[WitObj]) derives ReadWriter
 
   def jsonToWitnessData(
-      manifest: String,
-      cfg: BuildConfig
+      cfg: BuildConfig,
+      jd: JsonDataForAlignment
   ): Either[String, Seq[WitnessData]] = {
-    val jd: JsonDataForAlignment = read[JsonDataForAlignment](manifest)
     val rootFontOpt: Option[String] = jd.font
     val out: Vector[WitnessData] = jd.witnesses.zipWithIndex
       .foldLeft(Vector.empty[WitnessData]) { (acc, current) =>

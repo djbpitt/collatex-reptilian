@@ -7,91 +7,165 @@
     <body>
         <h1>CollateX Reptilian Documentation: Build and run CLI</h1>
         <section>
-            <h2>General</h2>
-            <p>Built and tested with java 24 and 25 (openjdk).</p>
-            <p>We use daily build of IntelliJ and Scala plugin.</p>
+            <h2>Overview</h2>
+            <p>CollateX Reptilian can be run either as a command-line application or as a web
+                service. This page describes command-line use. For information about running and
+                using the web service, see <a href="documentation-web-service.xhtml">the web service
+                    documentation</a>.</p>
         </section>
         <section>
-            <h2>To build on the command line</h2>
+            <h2>Requirements</h2>
+            <p>Ensure that Java 27 or later is installed. CollateX Reptilian has been built and
+                tested with Java 27 (OpenJDK).</p>
+            <p>Download the most recent JAR file from <a
+                    href="https://github.com/djbpitt/collatex-reptilian/releases"
+                    >https://github.com/djbpitt/collatex-reptilian/releases</a> and follow the
+                instructions below.</p>
+        </section>
+        <section>
+            <h2>To run on the command line</h2>
+            <p>Type the following, adjusting the version number of and path to the
+                collatex-reptilian JAR file (line 2) and the path to your manifest (line 4) as
+                needed:</p>
+            <pre><code data-language="shell">java -cp \
+    collatex-reptilian-&lt;reptilian-version-number&gt;.jar \
+    net.collatex.reptilian.manifest \
+    sample-manifest.json</code></pre>
+            <p>The manifest filename must end in <code>.json</code>. See <a
+                    href="documentation-manifest.xhtml">the manifest documentation</a> for
+                information about constructing a manifest.</p>
+            <p>If no command-line options are specified, CollateX writes a plain-text alignment
+                table to <i>standard output</i> (<code>stdout</code>), which normally means
+                displaying it in the terminal window. The table has one witness per row and
+                alignment points in columns. To display documentation of the available command-line
+                options and their default values, use <code>-h</code> or <code>--help</code>:</p>
+            <pre><code data-language="shell">java -cp \
+    collatex-reptilian-&lt;reptilian-version-number&gt;.jar \
+    net.collatex.reptilian.manifest \
+    --help</code></pre>
+            <p>Multiple output formats may be requested in a single invocation. For example, the
+                following command produces both an alignment ribbon and a plain-text horizontal
+                alignment table:</p>
+            <pre><code data-language="shell">java -cp \
+    collatex-reptilian-&lt;reptilian-version-number&gt;.jar \
+    net.collatex.reptilian.manifest \
+    sample-manifest.json \
+    -f ribbon table \
+    -e xhtml \
+    -o outputs/sample</code></pre>
+            <p>The command creates two files:</p>
+            <ul>
+                <li><code>outputs/sample.ribbon.xhtml</code> (alignment ribbon)</li>
+                <li><code>outputs/sample.table-h.txt</code> (plain-text horizontal alignment
+                    table)</li>
+            </ul>
+            <p>The <code>-e xhtml</code> option specifies the filename extension <code>xhtml</code>
+                instead of the default <code>html</code>. The <code>-o</code> option specifies a
+                common base path for the output files, to which CollateX appends format-specific
+                suffixes. The output directory must already exist and be writable. Existing
+                destination files are overwritten. When CollateX successfully writes its results to
+                files, it does not display a confirmation message in the terminal window.</p>
+            <p>If the <code>-o</code> option is omitted, CollateX writes its single formatted result
+                to standard output instead of creating an output file. When requesting multiple
+                distinct output formats, the output must be written to files (not to standard
+                output) and an output base path, specified with the <code>-o</code> option, is
+                required.</p>
+            <p>The following table shows the filenames that CollateX creates when the output base
+                path is <code>sample</code>. The format name <code>table</code> is an alias for
+                    <code>table-h</code>.</p>
+            <table>
+                <thead>
+                    <tr>
+                        <th scope="col">Output format</th>
+                        <th scope="col">Default filename</th>
+                        <th scope="col">Filename with <code>-e xhtml</code></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><code>ribbon</code></td>
+                        <td><code>sample.ribbon.html</code></td>
+                        <td><code>sample.ribbon.xhtml</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>table</code>, <code>table-h</code></td>
+                        <td><code>sample.table-h.txt</code></td>
+                        <td><code>sample.table-h.txt</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>table-v</code></td>
+                        <td><code>sample.table-v.txt</code></td>
+                        <td><code>sample.table-v.txt</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>html-h</code></td>
+                        <td><code>sample.table-h.html</code></td>
+                        <td><code>sample.table-h.xhtml</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>html-v</code></td>
+                        <td><code>sample.table-v.html</code></td>
+                        <td><code>sample.table-v.xhtml</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>json</code></td>
+                        <td><code>sample.json</code></td>
+                        <td><code>sample.json</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>dot</code></td>
+                        <td><code>sample.dot</code></td>
+                        <td><code>sample.dot</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>svg</code></td>
+                        <td><code>sample.svg</code></td>
+                        <td><code>sample.svg</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>svg-rich</code></td>
+                        <td><code>sample.rich.svg</code></td>
+                        <td><code>sample.rich.svg</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>graphml</code></td>
+                        <td><code>sample.graphml</code></td>
+                        <td><code>sample.graphml</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>tei</code></td>
+                        <td><code>sample.tei.xml</code></td>
+                        <td><code>sample.tei.xml</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>xml</code></td>
+                        <td><code>sample.xml</code></td>
+                        <td><code>sample.xml</code></td>
+                    </tr>
+                </tbody>
+            </table>
+            <p>Format-specific suffixes are appended to the output base path without removing any
+                existing filename extension. For example, when requesting JSON output, a base path
+                of <code>sample</code> produces <code>sample.json</code>, whereas a base path of
+                    <code>sample.json</code> produces <code>sample.json.json</code>.</p>
+            <p>If CollateX encounters a problem while producing one of several requested outputs, it
+                displays an error message identifying the problem and attempts to produce the
+                remaining outputs. Files that are created successfully are retained. A file that
+                CollateX fails to finish writing may be empty or incomplete.</p>
+        </section>
+        <section>
+            <h2>Optional: To build from source</h2>
+            <p>To build your own JAR file instead of downloading a prebuilt one, ensure that
+                    <code>sbt</code> is installed. Then clone the <a
+                    href="https://github.com/djbpitt/collatex-reptilian">repository</a> and:</p>
             <ol>
-                <li><p><kbd>cd</kbd> into project root directory</p></li>
-                <li><p>Type <kbd>sbt</kbd> to launch <code>sbt</code> shell</p></li>
-                <li><p>Type <kbd>assembly</kbd> to create fat jar in <i>target/scala-3.7.1</i> with
-                        filename <i>collatex-reptilian-0.1.0-SNAPSHOT.jar</i>. Ignore
-                    warnings.</p></li>
-                <li><p>Exit <code>sbt</code> shell</p></li>
+                <li><p><kbd>cd</kbd> into the project root directory.</p></li>
+                <li><p>Run <kbd>sbt assembly</kbd> to create the assembly JAR.</p></li>
+                <li><p>Locate the resulting
+                            <i>collatex-reptilian-&lt;reptilian-version-number&gt;.jar</i> in the
+                        appropriate <i>target/scala-&lt;scala-version></i> directory.</p></li>
             </ol>
-        </section>
-        <section>
-            <h2>To run from from CLI</h2>
-            <p>Type <kbd>java -cp collatex-reptilian-0.1.0-SNAPSHOT.jar
-                    net.collatex.reptilian.manifest &lt;path-to-xml-or-json-manifest&gt;</kbd></p>
-            <p>For example, if working directory is <i>target/scala-3.7.1</i>: <code>java -cp
-                    collatex-reptilian-0.1.0-SNAPSHOT.jar net.collatex.reptilian.manifest
-                    ../../src/main/data/manifest/sample-manifest.json</code></p>
-            <p>Default behavior outputs, to stdout, plain-text alignment table with one witness per
-                row and alignment points in columns. Documentation of command-line options is
-                available by typing <kbd>java -cp collatex-reptilian-0.1.0-SNAPSHOT.jar
-                    net.collatex.reptilian.manifest</kbd>, that is, by declining to provide a
-                manifest. Currently the output is:</p>
-            <pre><![CDATA[Usage: java -jar collatex-reptilian-<version>.jar <manifest-filename> [options]
-                        
-<manifest-filename> must end with '.xml' or '.json'. See TBA for structural description.
-
-Options:
-
--f, --format <formats...>
-    Space-separated list of output formats (one or more values required if '--format' switch is present).
-    Allowed formats:
-    ribbon        Alignment ribbon (HTML)
-    table         Plain-text table, horizontal (one row per witness) (default)
-    table-h       Same as "table"
-    table-v       Plain-text table, vertical (one column per witness)
-    table-html-h  HTML table, horizontal (one row per witness)
-    table-html-v  HTML table, vertical (one column per witness)
-    json          JSON output (TBA)
-    svg           Rhine delta (variant graph) as SVG (one reading per token)
-    svg-rich      Rhine delta (variant graph) as SVG (one reading per witness per token)
-    graphml       GraphML XML output
-    tei           TEI XML (parallel segmentation)
-    xml           XML
-    See TBA for output format documentation.
-    
--h, --html <html-option>
-    Value required if '--html' switch is present. Output file extension for HTML formats:
-    Allowed values: html (default), xhtml
-    
--o, --output <base-path>
-    Value required if '--output' switch is present. Base path for output files (may include directories).
-    The parent directory must exist and be writable. The last path component is treated as the base filename;
-    output extensions like '.svg' or '.txt' will be appended automatically.
-    
--d, --debug
-    Output traversal graph visualization in traversalGraphs subdirectory of output directory. Ignored if no
-    --output value is specified.
-
-Notes:
-- All switches are optional. If present, each must be followed by the required number of values.
-- Defaults apply only when switches are omitted entirely, not when provided without values, which
-is an error. ]]></pre>
-            <p>For example, the command <kbd>java -cp collatex-reptilian-0.1.0-SNAPSHOT.jar
-                    net.collatex.reptilian.manifest
-                    ../../src/main/data/manifest/sample-manifest.json -f ribbon table -h xhtml -o
-                    ../../src/main/outputs/sample</kbd> will align witness data from the specified
-                JSON manifest and 1) create alignment-ribbon and plain-text alignment-table output;
-                2) use <code>xhtml</code> (instead of default <code>html</code>) as filename
-                extension for alignment ribbon file, and 3) write outputs to the specified
-                    <i>outputs</i> directory with filenames that begin with the specified string
-                    <code>sample</code>. The rest of the filename is supplied automatically, e.g.,
-                an alignment table with one line per witness is regarded as horizontal, so the
-                output filename is <i>sample-h.txt</i>, with <code>h</code> for
-                <q>horizontal</q>.</p>
-            <p>If no <code>-o</code> value is provided, 1) only one output format is permitted and
-                2) output is written to stdout.</p>
-        </section>
-        <section>
-            <h2>To run from IntelliJ</h2>
-            <p>TODO: How to configure run configuration and set parameters</p>
+            <p>For development we use IntelliJ and the IntelliJ Scala plugin.</p>
         </section>
     </body>
 </html>

@@ -1,5 +1,25 @@
 package net.collatex.reptilian.display
 
+/* To support svg mimetype (courtesy of Grok):
+
+import sttp.model.MediaType
+import sttp.tapir._
+val Svg: CodecFormat = new CodecFormat {
+  override val mediaType: MediaType = MediaType("image", "svg+xml")
+}
+ */
+
+/* Distribution of responsibilities
+ *
+ * User chooses output format, which dictates mimetype/filename-extension based on content
+ * Emitter does not need to know mimetype or extension (that is, context), which is handled by caller
+ * Give writer to emitter so that it doesn't have to return
+ *
+ * Issue: What do we do on error? Web service currently returns string, which we can't do if the
+ * emitter doesn't return? We could throw an exception and catch it at a higher level, but exceptions
+ * are not very functional.
+ * */
+
 import net.collatex.reptilian.{
   AlignmentPoint,
   AlignmentRibbon,
@@ -8,39 +28,46 @@ import net.collatex.reptilian.{
   TokenRange,
   WitId,
   WitnessReadings,
+  createDotString,
   createHorizontalRibbons,
-  createRhineDelta
+  createSvg
 }
+import ox.Chunk
+import ox.flow.Flow
 
-import scala.util.Using
-import scala.xml.*
-import scala.xml.dtd.DocType
-import java.nio.file.Paths
 import scala.annotation.{tailrec, unused}
+import scala.collection.immutable.ListMap
+import scala.collection.mutable.ListBuffer
+import scala.xml.*
 
 // JSON output
 import ujson.*
 
 // XML output, using Saxon for pretty-printing because Scala XML pretty-printing is broken
-import net.sf.saxon.s9api.{Processor, Serializer, XdmNode, DocumentBuilder}
-import scala.xml.{Elem, Node}
-import java.io.{PrintWriter, StringReader, StringWriter}
+import net.sf.saxon.s9api.{DocumentBuilder, Processor, Serializer, XdmNode}
+
+import java.io.{StringReader, StringWriter}
 import javax.xml.transform.stream.StreamSource
+import scala.xml.{Elem, Node}
 
 object DisplayFunctions {
 
-  /** Create all requested outputs
+  /** Serialize an alignment in the requested output format.
     *
     * @param root
     *   AlignmentRibbon
     * @param gTa
     *   Global token array as Vector[TokenEnum]
     * @param displaySigla
-    *   List of user-oriented siglum values for output (internal sigla are zero-based consecutive integers)
+    *   List of user-oriented siglum values for output
     * @param displayColors
     *   List of colors for alignment ribbon (user-supplied or default)
-    * @param argMap
-    *   Command line arguments as `Map[String, Set[String]]`
+    * @param fonts
+    *   Optional font specifications for individual witnesses
+    * @param format
+    *   Serialization format
+    * @return
+    *   Serialization error or flow of byte chunks
     */
   def displayDispatch(
       root: AlignmentRibbon,
@@ -48,26 +75,34 @@ object DisplayFunctions {
       displaySigla: List[Siglum],
       displayColors: List[String],
       fonts: List[Option[String]],
-      argMap: Map[String, Set[String]]
-  ): Unit =
-    // Default colors are used only when colors are not specified in the XML or JSON manifest
-    val formats = argMap.getOrElse("--format", Set("table")) // default to table if none specified
-    val htmlExtension = argMap.getOrElse("--html", Set("html")) // default to .html if none specified
-    val outputBaseFilename = argMap.getOrElse("--output", Set()) // empty set if none specified
-    formats.foreach {
-      case "table" | "table-h" => emitTableHorizontal(root, displaySigla, gTa, outputBaseFilename)
-      case "table-v"           => emitTableVertical(root, displaySigla, gTa, outputBaseFilename)
-      case "table-html-h"      => emitTableHorizontalHTML(root, displaySigla, gTa, outputBaseFilename, htmlExtension)
-      case "table-html-v"      => emitTableVerticalHTML(root, displaySigla, gTa, outputBaseFilename, htmlExtension)
-      case "ribbon" =>
-        emitAlignmentRibbon(root, displaySigla, displayColors, fonts, outputBaseFilename, htmlExtension)
-      // Both Rhine delta formats use same output function with different values of Boolean 'rich' parameter
-      case "svg"      => emitSvgGraph(root, displaySigla, outputBaseFilename)
-      case "svg-rich" => emitSvgGraph(root, displaySigla, outputBaseFilename, true)
-      case "json"     => emitJson(root, displaySigla, outputBaseFilename)
-      case "graphml"  => emitGraphMl(root, displaySigla, outputBaseFilename)
-      case "tei"      => emitTeiXml(root, displaySigla, outputBaseFilename)
-      case "xml"      => emitXml(root, displaySigla, outputBaseFilename)
+      format: OutputFormat
+  ): Either[String, Flow[Chunk[Byte]]] =
+    format match {
+      case OutputFormat.TableH =>
+        emitTableHorizontal(root, displaySigla, gTa)
+      case OutputFormat.TableV =>
+        emitTableVertical(root, displaySigla, gTa)
+      case OutputFormat.HtmlH =>
+        // TODO: Support user-specified colors and fonts for HTML tables
+        emitTableHorizontalHTML(root, displaySigla, gTa)
+      case OutputFormat.HtmlV =>
+        emitTableVerticalHTML(root, displaySigla, gTa)
+      case OutputFormat.Ribbon =>
+        emitAlignmentRibbon(root, displaySigla, displayColors, fonts)
+      case OutputFormat.Dot =>
+        emitDot(root, displaySigla)
+      case OutputFormat.Svg =>
+        emitSvgGraph(root, displaySigla)
+      case OutputFormat.SvgRich =>
+        emitSvgGraph(root, displaySigla, true)
+      case OutputFormat.Json =>
+        emitJson(root, displaySigla)
+      case OutputFormat.GraphMl =>
+        emitGraphMl(root, displaySigla)
+      case OutputFormat.Tei =>
+        emitTeiXml(root, displaySigla)
+      case OutputFormat.Xml =>
+        emitXml(root, displaySigla)
     }
 
   /** Helper function (pads right with spaces) for plain text table output
@@ -81,6 +116,42 @@ object DisplayFunctions {
     */
   private def padCell(s: String, width: Int): String =
     s.padTo(width, ' ') // Left-align; pad right with spaces
+
+  private[display] def emitTableHorizontalFlow(
+      alignment: AlignmentRibbon,
+      displaySigla: List[Siglum],
+      gTa: Vector[TokenEnum]
+  ): Either[String, Flow[Chunk[Byte]]] =
+    case class StringWithLength(text: String, length: Int)
+    val table: ListBuffer[IndexedSeq[StringWithLength]] = alignment.children.map { e =>
+      displaySigla.indices.map { f => // for each witness create sequence of
+        val s: String = e
+          .asInstanceOf[AlignmentPoint] // confirm that it's an alignment point
+          .witnessReadings // check all witnesses
+          .getOrElse(f, TokenRange(0, 0, gTa)) // fake empty token range for empty cell
+          .tString // get tString value of each witness (including fakes)
+        val l: Int = s.length // get the string length
+        StringWithLength(s, l) // save both string and length
+      }
+    }
+    val maxSiglaWidth: Int = displaySigla.map(_.value.length).max
+    val acc =
+      displaySigla.zipWithIndex.map((s, i) => i -> Vector[String](padCell(s.value, maxSiglaWidth)))
+    val rotated: ListMap[Int, Vector[String]] = table.foldLeft(ListMap.from(acc))((y, x) =>
+      val maxWidth: Int = x.map(_.length).max
+      ListMap.from(x.zipWithIndex.map((t, i) => i -> (y(i) :+ padCell(t.text, maxWidth))))
+    )
+    val stringFlow = Flow
+      .fromIterator(
+        rotated.values.toSeq
+          .map(row => Flow.fromIterator(row.iterator).intersperse(" | "))
+          .iterator
+      )
+      .intersperse(Flow.fromValues("\n"))
+      .flatten
+      .concat(Flow.fromValues("\n"))
+    val byteFlow = stringFlow.map(s => Chunk.fromArray(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+    Right(byteFlow)
 
   /** Horizontal plain text table; rows as witnesses, columns as alignment points
     *
@@ -96,19 +167,15 @@ object DisplayFunctions {
     *   List of Sigla in output order (List[Siglum])
     * @param gTa
     *   Global token array (Vector[TokenEnum]); compute readings with tString method
-    * @param outputBaseFilename
-    *   Base filename for file-system output. If empty, output goes to stdout. If present, '-h.txt' is appended to
-    *   construct the output filename, e.g., 'foo' becomes 'foo-h.txt'.
     */
   private[display] def emitTableHorizontal(
       alignment: AlignmentRibbon,
       displaySigla: List[Siglum],
-      gTa: Vector[TokenEnum],
-      outputBaseFilename: Set[String]
-  ): Unit =
+      gTa: Vector[TokenEnum]
+  ): Either[String, Flow[Chunk[Byte]]] =
 
     val allWitIds = displaySigla.indices
-    val table = alignment.children.map { e =>
+    val table: ListBuffer[IndexedSeq[String]] = alignment.children.map { e =>
       allWitIds.map { f =>
         e.asInstanceOf[AlignmentPoint]
           .witnessReadings
@@ -116,32 +183,25 @@ object DisplayFunctions {
           .tString
       }
     }
-
-    if table.isEmpty then
-      System.err.println("Empty table (should not happen)")
-      return
-
     val numRows = allWitIds.size
     val numCols = table.size
-
     val rotated = (0 until numRows).map { rowIdx =>
       displaySigla(rowIdx).value +: table.map(_(rowIdx))
     }
-
     val colWidths = (0 to numCols).map { colIdx =>
       rotated.map(row => row(colIdx).length).max
     }
-
-    def renderTable(writer: PrintWriter): Unit =
-      for row <- rotated do
+    val rows =
+      rotated.map { row =>
         val padded = row.zip(colWidths).map { (cell, w) => padCell(cell, w) }
-        writer.println(padded.mkString(" | "))
-
-    if outputBaseFilename.isEmpty then Using.resource(new PrintWriter(Console.out)) { writer => renderTable(writer) }
-    else
-      val filename = outputBaseFilename.head + "-h.txt"
-      val file = os.Path(filename, os.pwd) // correctly resolve relative paths
-      Using.resource(new PrintWriter(file.toIO)) { writer => renderTable(writer) }
+        padded.mkString(" | ")
+      }
+    val stringFlow = Flow
+      .fromValues(
+        rows.mkString("", "\n", "\n")
+      )
+    val byteFlow = stringFlow.map(s => Chunk.fromArray(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+    Right(byteFlow)
 
   /** Vertical plain text table; rows as alignment points, columns as witnesses
     *
@@ -157,17 +217,15 @@ object DisplayFunctions {
     *   List of Sigla in output order (List[Siglum])
     * @param gTa
     *   Global token array (Vector[TokenEnum]); compute readings with tString method
-    * @param outputBaseFilename
-    *   Base filename for file-system output. If empty, output goes to stdout. If present, '-v.txt' is appended to
-    *   construct the output filename, e.g., 'foo' becomes 'foo-v.txt'.
+    *
+    * @return
+    *   Flow[Chunk[Byte]]
     */
   private[display] def emitTableVertical(
       alignment: AlignmentRibbon,
       displaySigla: List[Siglum],
-      gTa: Vector[TokenEnum],
-      outputBaseFilename: Set[String]
-  ): Unit =
-
+      gTa: Vector[TokenEnum]
+  ): Either[String, Flow[Chunk[Byte]]] =
     val allWitIds = displaySigla.indices
     val table = alignment.children.map { e =>
       allWitIds.map { f =>
@@ -177,33 +235,27 @@ object DisplayFunctions {
           .tString
       }
     }
-
-    if table.isEmpty then
-      System.err.println("Empty table (should not happen)")
-      return
-
     val header = displaySigla.map(_.value)
     val fullTable = header +: table
-
     val numCols = allWitIds.size
     val colWidths = (0 until numCols).map { colIdx =>
       fullTable.map(row => row(colIdx).length).max
     }
-
-    def renderTable(writer: PrintWriter): Unit =
-      for row <- fullTable do
+    val rows =
+      fullTable.map { row =>
         val padded = row.zip(colWidths).map { (cell, w) => padCell(cell, w) }
-        writer.println(padded.mkString(" | "))
-
-    if outputBaseFilename.isEmpty then Using.resource(new PrintWriter(Console.out)) { writer => renderTable(writer) }
-    else
-      val filename = outputBaseFilename.head + "-v.txt"
-      val file = os.Path(filename, os.pwd)
-      Using.resource(new PrintWriter(file.toIO)) { writer => renderTable(writer) }
+        padded.mkString("|")
+      }
+    val stringFlow = Flow
+      .fromValues(
+        rows.mkString("", "\n", "\n")
+      )
+    val byteFlow = stringFlow.map(s => Chunk.fromArray(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+    Right(byteFlow)
 
   /** Horizontal HTML table; rows as witnesses, columns as alignment points
     *
-    * --format table-html-h
+    * --format html-h
     *
     * Displays witness sigla as left column.
     *
@@ -215,23 +267,15 @@ object DisplayFunctions {
     *   List of Sigla in output order (List[Siglum])
     * @param gTa
     *   Global token array (Vector[TokenEnum]); compute readings with tString method
-    * @param outputBaseFilename
-    *   Base filename for file-system output. If empty, output goes to stdout. If present, '-v.txt' is appended to
-    *   construct the output filename, e.g., 'foo' becomes 'foo-v.txt'.
-    * @param htmlExtension
-    *   'html' or 'xhtml'
     *
     * @return
-    *   None; writes HTML document to filesystem or stdout
+    *   Flow[Chunk[Byte]]
     */
   private[display] def emitTableHorizontalHTML(
       alignment: AlignmentRibbon,
       displaySigla: List[Siglum],
-      gTa: Vector[TokenEnum],
-      outputBaseFilename: Set[String], // validated: empty or exactly one value
-      htmlExtension: Set[String] // validated: exactly one value ('html' or 'xhtml')
-  ): Unit =
-
+      gTa: Vector[TokenEnum]
+  ): Either[String, Flow[Chunk[Byte]]] =
     val allWitIds = displaySigla.indices
     val tableContent = alignment.children.map { e =>
       allWitIds.map { f =>
@@ -241,17 +285,11 @@ object DisplayFunctions {
           .tString
       }
     }
-
-    if tableContent.isEmpty then
-      System.err.println("Empty table (should not happen)")
-      return
-
     val numRows = allWitIds.size
     @unused val numCols = tableContent.size // needed only if thead includes alignment-point numbering
     val rotated = (0 until numRows).map { rowIdx =>
       tableContent.map(_(rowIdx))
     }
-
     val htmlTable =
       <table>
       <!-- <thead>
@@ -281,7 +319,6 @@ object DisplayFunctions {
       }
       </tbody>
     </table>
-
     val htmlDoc =
       <html xmlns="http://www.w3.org/1999/xhtml">
       <head>
@@ -297,23 +334,19 @@ object DisplayFunctions {
         <h2>Alignment Table (Witnesses as Rows)</h2>{htmlTable}
       </body>
     </html>
-
-    val doctypeHtml = DocType("html")
-
-    if outputBaseFilename.isEmpty then
-      Using.resource(new PrintWriter(Console.out)) { writer =>
-        XML.write(writer, htmlDoc, "UTF-8", xmlDecl = true, doctype = doctypeHtml)
-      }
-    else
-      val filename = outputBaseFilename.head + "-h." + htmlExtension.head
-      val file = os.Path(filename, os.pwd)
-      Using.resource(new PrintWriter(file.toIO)) { writer =>
-        XML.write(writer, htmlDoc, "UTF-8", xmlDecl = true, doctype = doctypeHtml)
-      }
+    val xmlDeclaration: String = """<?xml version="1.0" encoding="UTF-8"?>"""
+    val doctypeDeclaration: String = """<!DOCTYPE html>"""
+    val finalXml: String = s"""$xmlDeclaration\n$doctypeDeclaration\n${htmlDoc.toString}\n"""
+    val stringFlow = Flow
+      .fromValues(
+        finalXml
+      )
+    val byteFlow = stringFlow.map(s => Chunk.fromArray(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+    Right(byteFlow)
 
   /** Vertical HTML table; rows as alignment points, columns as witnesses
     *
-    * --format table-html-v
+    * --format html-v
     *
     * Displays witness sigla as header row.
     *
@@ -325,22 +358,15 @@ object DisplayFunctions {
     *   List of Sigla in output order (List[Siglum])
     * @param gTa
     *   Global token array (Vector[TokenEnum]); compute readings with tString method
-    * @param outputBaseFilename
-    *   Base filename for file-system output. If empty, output goes to stdout. If present, '-v.txt' is appended to
-    *   construct the output filename, e.g., 'foo' becomes 'foo-v.txt'.
-    * @param htmlExtension
-    *   'html' or 'xhtml'
     *
     * @return
-    *   None; writes HTML document to filesystem or stdout
+    *   Flow[Chunk[Byte]]
     */
   private[display] def emitTableVerticalHTML(
       alignment: AlignmentRibbon,
       displaySigla: List[Siglum],
-      gTa: Vector[TokenEnum],
-      outputBaseFilename: Set[String], // validated: empty or exactly one value
-      htmlExtension: Set[String] // validated: exactly one value
-  ): Unit =
+      gTa: Vector[TokenEnum]
+  ): Either[String, Flow[Chunk[Byte]]] =
 
     val allWitIds = displaySigla.indices
     val tableContent = alignment.children.map { e =>
@@ -351,10 +377,6 @@ object DisplayFunctions {
           .tString
       }
     }
-
-    if tableContent.isEmpty then
-      System.err.println("Empty table (should not happen)")
-      return
 
     val htmlTable =
       <table>
@@ -400,18 +422,15 @@ object DisplayFunctions {
       </body>
     </html>
 
-    val doctypeHtml = DocType("html")
-
-    if outputBaseFilename.isEmpty then
-      Using.resource(new PrintWriter(Console.out)) { writer =>
-        XML.write(writer, htmlDoc, "UTF-8", xmlDecl = true, doctype = doctypeHtml)
-      }
-    else
-      val filename = outputBaseFilename.head + "-v." + htmlExtension.head
-      val file = os.Path(filename, os.pwd)
-      Using.resource(new PrintWriter(file.toIO)) { writer =>
-        XML.write(writer, htmlDoc, "UTF-8", xmlDecl = true, doctype = doctypeHtml)
-      }
+    val xmlDeclaration: String = """<?xml version="1.0" encoding="UTF-8"?>"""
+    val doctypeDeclaration: String = """<!DOCTYPE html>"""
+    val finalXml: String = s"""$xmlDeclaration\n$doctypeDeclaration\n${htmlDoc.toString}\n"""
+    val stringFlow = Flow
+      .fromValues(
+        finalXml
+      )
+    val byteFlow = stringFlow.map(s => Chunk.fromArray(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+    Right(byteFlow)
 
   /** Create alignment ribbon visualization (HTML and SVG)
     *
@@ -424,59 +443,55 @@ object DisplayFunctions {
     * @param displaySigla
     *   List of Sigla in output order (List[Siglum])
     * @param displayColors
-    *   List of colors is same order as 'displaySigla'
-    * @param outputBaseFilename
-    *   Base filename for file-system output. If empty, output goes to stdout. If present, '.html' or '.xhtml' (taken
-    *   from 'htmlExtension' parameter) is appended to construct the output filename, e.g., 'foo' becomes 'foo.html' or
-    *   'foo.xhtml'.
-    * @param htmlExtension
-    *   'html' or 'xhtml'
+    *   List of colors is same order as 'displaySigla' 'html' or 'xhtml'
     *
     * @return
-    *   None, Write HTML document (with embedded SVG) to filesystem or stdout
+    *   Flow[Chunk[Byte]]
     */
   private[display] def emitAlignmentRibbon(
       alignment: AlignmentRibbon,
       displaySigla: List[Siglum],
       displayColors: List[String],
-      fonts: List[Option[String]],
-      outputBaseFilename: Set[String], // either empty or single string (validated in parsArgs())
-      htmlExtension: Set[String]
-  ): Unit =
-    val doctypeHtml: DocType = DocType("html")
-    val horizontalRibbons = createHorizontalRibbons(alignment, displaySigla, displayColors, fonts)
-    if outputBaseFilename.isEmpty then // Write to stdout
-      Using.resource(new PrintWriter(Console.out)) { writer =>
-        XML.write(writer, horizontalRibbons, "UTF-8", xmlDecl = true, doctype = doctypeHtml)
-        writer.flush() // For Console.out, optional but harmless
-      }
-    else // Write to file
-      val filename = outputBaseFilename.head + "." + htmlExtension.head // guaranteed single-item set
-      val file = os.Path(filename, os.pwd) // Handles relative or absolute path
-      Using.resource(new PrintWriter(file.toIO)) { writer =>
-        XML.write(writer, horizontalRibbons, "UTF-8", xmlDecl = true, doctype = doctypeHtml)
-        // No need to manually flush/close — Using handles it
-      }
+      fonts: List[Option[String]]
+  ): Either[String, Flow[Chunk[Byte]]] =
+    val xmlDeclaration: String = """<?xml version="1.0" encoding="UTF-8"?>"""
+    // val doctypeHtml: DocType = DocType("html")
+    val doctypeDeclaration: String = """<!DOCTYPE html>"""
+    val horizontalRibbons: Node = createHorizontalRibbons(alignment, displaySigla, displayColors, fonts)
+    val finalXml: String = s"""$xmlDeclaration\n$doctypeDeclaration\n${horizontalRibbons.toString}\n"""
+    val stringFlow = Flow
+      .fromValues(
+        finalXml
+      )
+    val byteFlow = stringFlow.map(s => Chunk.fromArray(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+    Right(byteFlow)
 
-  /** Create SVG representation of Rhine delta (formerly variant graph)
+  /** Create graphviz dot output
     *
-    * --format svg, --format svg-rich
-    *
-    * svg format shows only 'n' value of tokens; svg-rich format shows t values
+    * --format dot
     *
     * @param alignment
     *   AlignmentRibbon; children property is a ListBuffer of AlignmentPoint instances (but defined as AlignmentUnit)
     * @param displaySigla
     *   List of Sigla in output order (List[Siglum])
-    * @param outputBaseFilename
-    *   Base filename for file-system output. If empty, output goes to stdout. If present, '.svg' is appended to
-    *   construct the output filename, e.g., 'foo' becomes 'foo.svg'.
-    * @param rich
-    *   Boolean; true = rich SVG output (t values), false (default) = traditional SVG output (n values)
     *
     * @return
-    *   None. Write SVG document to filesystem or stdout
+    *   Flow[Chunk[Byte]]
     */
+  private[display] def emitDot(
+      alignment: AlignmentRibbon,
+      displaySigla: List[Siglum],
+      rich: Boolean = false
+  ): Either[String, Flow[Chunk[Byte]]] = {
+    val dot = createDotString(alignment, displaySigla, rich) + "\n"
+    val stringFlow = Flow
+      .fromValues(
+        dot
+      )
+    val byteFlow = stringFlow.map(s => Chunk.fromArray(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+    Right(byteFlow)
+  }
+
   /* Sample output
 #https://graphviz.org/doc/info/shapes.html#html
 # https://www.renenyffenegger.ch/notes/tools/Graphviz/attributes/label/HTML-like/index
@@ -499,25 +514,33 @@ A [shape="plain"; label=<
 >]
 }
    */
+  /** Create SVG output (not rich)
+    *
+    * --format svg
+    *
+    * @param alignment
+    *   AlignmentRibbon; children property is a ListBuffer of AlignmentPoint instances (but defined as AlignmentUnit)
+    * @param displaySigla
+    *   List of Sigla in output order (List[Siglum])
+    *
+    * @return
+    *   Flow[Chunk[Byte]]
+    */
   private[display] def emitSvgGraph(
       alignment: AlignmentRibbon,
       displaySigla: List[Siglum],
-      outputBaseFilename: Set[String], // either empty or single string (validated in parseArgs())
       rich: Boolean = false
-  ): Unit =
-    createRhineDelta(alignment, displaySigla, rich) match
-      case Left(err) =>
-        System.err.println(err)
-      case Right(svg) =>
-        if outputBaseFilename.isEmpty then println(svg) // write to stdout
-        else
-          val base = outputBaseFilename.head
-          val fullPath = {
-            if rich then Paths.get(base + "-rich.svg").toAbsolutePath else Paths.get(base + ".svg").toAbsolutePath
-          }
-          Using.resource(new PrintWriter(fullPath.toFile, "UTF-8")) { writer =>
-            writer.write(svg)
-          }
+  ): Either[String, Flow[Chunk[Byte]]] =
+    val dotFile = createDotString(alignment, displaySigla, rich)
+    createSvg(dotFile, rich) match
+      case Right(svg) => // Left(err) falls through; no need to match
+        val stringFlow = Flow
+          .fromValues(
+            svg
+          )
+        val byteFlow = stringFlow.map(s => Chunk.fromArray(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+        Right(byteFlow)
+      case Left(error) => Left(error)
 
   /** GraphML output
     *
@@ -533,18 +556,14 @@ A [shape="plain"; label=<
     *   AlignmentRibbon; children property is a ListBuffer of AlignmentPoint instances (but defined as AlignmentUnit)
     * @param displaySigla
     *   List of Sigla in output order (List[Siglum])
-    * @param outputBaseFilename
-    *   Base filename for file-system output. If empty, output goes to stdout. If present, '-graphml.xml' is appended to
-    *   construct the output filename, e.g., 'foo' becomes 'foo-graphml.xml'.
     *
     * @return
-    *   None. Write XML document to filesystem or stdout
+    *   Flow[Chunk[Byte]]
     */
   private[display] def emitGraphMl(
       alignment: AlignmentRibbon,
-      displaySigla: List[Siglum],
-      outputBaseFilename: Set[String]
-  ): Unit =
+      displaySigla: List[Siglum]
+  ): Either[String, Flow[Chunk[Byte]]] =
     val keys = Seq(
       <key id="d0" for="node" attr.name="number" attr.type="string"/>,
       <key id="d1" for="node" attr.name="tokens" attr.type="string"/>,
@@ -593,7 +612,7 @@ A [shape="plain"; label=<
       <data key="d5">{edgeData.witIds.map(f => displaySigla(f).value).mkString(", ")}</data>
     </edge>
     )
-    val xmlRoot: Elem =
+    val root: Elem =
       <graphml xmlns="http://graphml.graphdrawing.org/xmlns"
              xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
              xsi:schemaLocation="http://graphml.graphdrawing.org/xmlns 
@@ -605,15 +624,14 @@ A [shape="plain"; label=<
              parse.edgeids="canonical"
              parse.order="nodesfirst">{nodes}{edges}</graph>
     </graphml>
-    val prettyPrintedBody = saxonPrettyPrinter(xmlRoot.toString)
-    val declaration = """<?xml version="1.0" encoding="UTF-8"?>"""
-    val fullOutput = s"$declaration\n$prettyPrintedBody" // prepend string instead of XML.write to retain pretty-print
-
-    if outputBaseFilename.isEmpty then println(fullOutput)
-    else
-      val filename = outputBaseFilename.head + "-graphml.xml"
-      val file = os.Path(filename, os.pwd)
-      os.write.over(file, fullOutput)
+    val rawXmlString = s"""<?xml version="1.0" encoding="UTF-8"?>\n${root.toString()}"""
+    val finalOutput = saxonPrettyPrinter(rawXmlString)
+    val stringFlow = Flow
+      .fromValues(
+        finalOutput
+      )
+    val byteFlow = stringFlow.map(s => Chunk.fromArray(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+    Right(byteFlow)
 
   /** Helper to create edges for GraphML output
     *
@@ -669,6 +687,7 @@ A [shape="plain"; label=<
     val acc = nextNode(nodes :+ end, displaySigla.indices.map(e => e -> start).toMap, Vector())
     acc
 
+  // TODO: Add pointer to documentation of JSON structure in function documentation
   /** JSON output
     *
     * --format json
@@ -681,15 +700,14 @@ A [shape="plain"; label=<
     *   AlignmentRibbon; children property is a ListBuffer of AlignmentPoint instances (but defined as AlignmentUnit)
     * @param displaySigla
     *   List of Sigla in output order (List[Siglum])
-    * @param outputBaseFilename
-    *   Base filename for file-system output. If empty, output goes to stdout. If present, '-json' is appended to
-    *   construct the output filename, e.g., 'foo' becomes 'foo.json'.
+    *
+    * @return
+    *   Flow[Chunk[Byte]]
     */
   private[display] def emitJson(
       alignment: AlignmentRibbon,
-      displaySigla: List[Siglum],
-      outputBaseFilename: Set[String]
-  ): Unit =
+      displaySigla: List[Siglum]
+  ): Either[String, Flow[Chunk[Byte]]] =
 
     val allWitIds = displaySigla.indices
     val witnessesJson = displaySigla.map(_.value)
@@ -723,13 +741,14 @@ A [shape="plain"; label=<
       "table" -> Arr(tableJson*)
     )
 
-    val renderedJson = ujson.write(jsonRoot, indent = 2)
+    val renderedJson = ujson.write(jsonRoot, indent = 2) + "\n"
+    val stringFlow = Flow
+      .fromValues(
+        renderedJson
+      )
 
-    if outputBaseFilename.isEmpty then println(renderedJson)
-    else
-      val filename = outputBaseFilename.head + ".json"
-      val file = os.Path(filename, os.pwd)
-      os.write.over(file, renderedJson)
+    val byteFlow = stringFlow.map(s => Chunk.fromArray(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+    Right(byteFlow)
 
   /** TEI parallel segmentation
     *
@@ -746,18 +765,14 @@ A [shape="plain"; label=<
     *   AlignmentRibbon; children property is a ListBuffer of AlignmentPoint instances (but defined as AlignmentUnit)
     * @param displaySigla
     *   List of Sigla in output order (List[Siglum])
-    * @param outputBaseFilename
-    *   Base filename for file-system output. If empty, output goes to stdout. If populated, must be singleton, and
-    *   '-tei.xml' is appended to construct the output filename, e.g., 'foo' becomes 'foo-tei.xml'.
     *
     * @return
-    *   None. Write XML document to filesystem or stdout
+    *   Flow[Chunk[Byte]]
     */
   private[display] def emitTeiXml(
       alignment: AlignmentRibbon,
-      displaySigla: List[Siglum],
-      outputBaseFilename: Set[String]
-  ): Unit = {
+      displaySigla: List[Siglum]
+  ): Either[String, Flow[Chunk[Byte]]] = {
 
     val nsCx = "http://interedition.eu/collatex/ns/1.0"
     val nsTei = "http://www.tei-c.org/ns/1.0"
@@ -885,13 +900,12 @@ A [shape="plain"; label=<
 
     val rawXmlString = s"""<?xml version="1.0" encoding="UTF-8"?>\n${root.toString()}"""
     val finalOutput = saxonPrettyPrinter(rawXmlString)
-
-    if (outputBaseFilename.isEmpty) println(finalOutput)
-    else {
-      val out = new PrintWriter(s"${outputBaseFilename.head}-tei.xml", "UTF-8")
-      try out.println(finalOutput)
-      finally out.close()
-    }
+    val stringFlow = Flow
+      .fromValues(
+        finalOutput
+      )
+    val byteFlow = stringFlow.map(s => Chunk.fromArray(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+    Right(byteFlow)
   }
 
   /** Pretty-print XML using Saxon
@@ -923,54 +937,48 @@ A [shape="plain"; label=<
       writer.toString
   }
 
-  /** Custom CollateX XML structure
+  /** XML output (custom CollateX XML)
     *
     * --format xml
     *
-    * For documentation see TBA.
+    * XML structure documented in general CollateX documentation
+    *
+    * Uses reflection to accommodate Token properties other than t, n, w, g, if provided
     *
     * @param alignment
     *   AlignmentRibbon; children property is a ListBuffer of AlignmentPoint instances (but defined as AlignmentUnit)
     * @param displaySigla
     *   List of Sigla in output order (List[Siglum])
-    * @param outputBaseFilename
-    *   Base filename for file-system output. If empty, output goes to stdout. If populated, must be singleton, and
-    *   '.xml' is appended to construct the output filename, e.g., 'foo' becomes 'foo.xml'.
     *
     * @return
-    *   None. Write XML document to filesystem or stdout
+    *   Flow[Chunk[Byte]]
     */
   private[display] def emitXml(
       alignment: AlignmentRibbon,
-      displaySigla: List[Siglum],
-      outputBaseFilename: Set[String]
-  ): Unit =
+      displaySigla: List[Siglum]
+  ): Either[String, Flow[Chunk[Byte]]] =
 
     val namespace = "http://interedition.eu/collatex/ns/1.0"
-
     val rows: Seq[Node] = alignment.children.toVector.map { alignmentUnit =>
       val point = alignmentUnit.asInstanceOf[AlignmentPoint]
-
       val cells = point.witnessReadings.toSeq.sortBy(_._1).map { (witId, tokenRange) =>
         <cell sigil={displaySigla(witId).value}>{tokenRange.tString}</cell>
       }
-
-      <row>{cells}</row>
+      <row>
+        {cells}
+      </row>
     }
-
     val xmlRoot: Elem =
-      <alignment xmlns={namespace}>{rows}</alignment>
+      <alignment xmlns={namespace}>
+        {rows}
+      </alignment>
     val renderedBody = saxonPrettyPrinter(xmlRoot.toString)
-
-    val declaration = """<?xml version="1.0" encoding="UTF-8"?>"""
-
-    val fullOutput = s"$declaration\n$renderedBody" // prepend string instead of XML.write to retain pretty-print
-
-    if outputBaseFilename.isEmpty then println(fullOutput)
-    else
-      val filename = outputBaseFilename.head + ".xml"
-      val file = os.Path(filename, os.pwd)
-      os.write.over(file, fullOutput)
+    val stringFlow = Flow
+      .fromValues(
+        renderedBody
+      )
+    val byteFlow = stringFlow.map(s => Chunk.fromArray(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+    Right(byteFlow)
 
   /** Node data for GraphML output
     *

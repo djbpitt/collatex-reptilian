@@ -15,23 +15,19 @@ import net.collatex.reptilian.TokenEnum.Token
 
 def createAlignmentRibbon(
 //    gTaSigla: List[WitId],
-    gTa: Vector[TokenEnum],
-    outputBaseFilename: Set[String],
-    debug: Boolean
+    gTa: Vector[TokenEnum]
 ): AlignmentRibbon =
   val gTaSigla = Range(0, gTa.last.w + 1).toList
   val globalUnalignedZone: UnalignedZone = createGlobalUnalignedZone(gTa)
   // align, recursively full depth blocks in this unaligned zone
   // 2025-08-19 Temporarily bypass phase 1 to debug phase 2
-  val alignment = ListBuffer().appendAll(alignFullDepthBlocks(globalUnalignedZone, gTaSigla, outputBaseFilename, debug))
+  val alignment = ListBuffer().appendAll(alignFullDepthBlocks(globalUnalignedZone, gTaSigla))
   // val alignment = ListBuffer().appendAll(alignByClustering(globalUnalignedZone, gTa))
   AlignmentRibbon(alignment)
 
 def alignFullDepthBlocks(
     unalignedZone: UnalignedZone,
-    gTaSigla: List[WitId],
-    outputBaseFilename: Set[String],
-    debug: Boolean
+    gTaSigla: List[WitId]
 ): List[AlignmentUnit] =
   val gTa: Vector[TokenEnum] = unalignedZone.witnessReadings.values.head.ta
   // find the full depth blocks for the alignment
@@ -53,17 +49,13 @@ def alignFullDepthBlocks(
         longestFullDepthNonRepeatingBlocks,
         lTa,
         gTa,
-        gTaSigla,
-        outputBaseFilename,
-        debug
+        gTaSigla
       )
     val alignment = recursiveBuildAlignment(
       ListBuffer(),
       unalignedZone,
       fullDepthAlignmentPoints,
-      gTaSigla,
-      outputBaseFilename,
-      debug
+      gTaSigla
     )
     alignment
   }
@@ -73,9 +65,7 @@ def recursiveBuildAlignment(
     result: ListBuffer[AlignmentUnit],
     unalignedZone: UnalignedZone,
     remainingAlignment: List[AlignmentPoint],
-    sigla: List[WitId],
-    outputBaseFilename: Set[String],
-    debug: Boolean
+    sigla: List[WitId]
 ): List[AlignmentUnit] =
 
   // On first run, unalignedZone contains full token ranges (globalUnalignedZone) and
@@ -89,53 +79,34 @@ def recursiveBuildAlignment(
   // Then add block to result
   // Then either recurse on post with next block or, in no more blocks, add post
 
-  if pre.witnessReadings.nonEmpty then result.appendAll(alignFullDepthBlocks(pre, sigla, outputBaseFilename, debug))
+  if pre.witnessReadings.nonEmpty then result.appendAll(alignFullDepthBlocks(pre, sigla))
 
   if remainingAlignment.tail.nonEmpty then
     recursiveBuildAlignment(
       result.append(firstRemainingAlignmentPoint),
       post,
       remainingAlignment.tail,
-      sigla,
-      outputBaseFilename,
-      debug
+      sigla
     )
   else
     result.append(firstRemainingAlignmentPoint)
-    if post.witnessReadings.nonEmpty then result.appendAll(alignFullDepthBlocks(post, sigla, outputBaseFilename, debug))
+    if post.witnessReadings.nonEmpty then result.appendAll(alignFullDepthBlocks(post, sigla))
     result.toList
 
 def getAlignmentPointsByTraversingNavigationGraph(
     longestFullDepthNonRepeatingBlocks: List[FullDepthBlock],
     lTa: Vector[TokenEnum],
     gTa: Vector[TokenEnum],
-    sigla: List[WitId],
-    outputBaseFilename: Set[String],
-    debug: Boolean
+    sigla: List[WitId]
 ) =
   // blocks come back with lTa; map to gTa
   // create navigation graph and filter out transposed nodes
   val blocksGTa =
     longestFullDepthNonRepeatingBlocks.map(e => FullDepthBlock(e.instances.map(f => lTa(f).g), e.length))
   val graph = createTraversalGraph(blocksGTa)
-  val blockTexts: Map[Int, String] = blocksGTa.map { e =>
-    val start = e.instances.head
-    start ->
-      TokenRange(start, start + e.length, gTa).tString
-  }.toMap
-  // Debug: visualize before traversal because traversal will crash on cycles
-  // visualizeTraversalGraph(graph, blockTexts, Set.empty)
   val alignment: List[Int] = findOptimalAlignment(graph)
   // We lose the sorting here
   val alignmentBlocksSet: Set[Int] = alignmentBlocksAsSet(alignment)
-  // Assuming non cycles, visualize traversal graph after computing path
-  if outputBaseFilename.nonEmpty && debug then {
-    val outputDirectory = os.Path(outputBaseFilename.head, os.pwd) / os.up
-    if !os.exists(outputDirectory / "traversalGraphs")
-    then // Scala throws an error if it tries to create a directory that already exists
-      os.makeDir(outputDirectory / "traversalGraphs")
-    visualizeTraversalGraph(graph, blockTexts, alignmentBlocksSet, outputBaseFilename)
-  }
 
   val alignmentBlocks: Iterable[FullDepthBlock] =
     alignmentIntsToBlocks(alignmentBlocksSet, blocksGTa)

@@ -41,7 +41,7 @@ def createNodes(
   *   See documentation of start, above.
   * @param displaySigla
   *   Used here only for its size to create seed rightmost for all witnesses. WitId (Int) values in AlignmentRibbon are
-  *   replaced by user-supplied displaySigla (Siglum) values elsehwere.
+  *   replaced by user-supplied displaySigla (Siglum) values elsewhere.
   * @return
   *   Vector of EdgeProperties instances
   */
@@ -158,7 +158,7 @@ def createDot(
 
 /** Spawn process to transform Graphviz dot file to SVG (as String)
   *
-  * Graphviz dot must be installed and either on system path or specified as a `GRAPHVIZ_DOT` environemnt variable
+  * Graphviz dot must be installed and either on system path or specified as a `GRAPHVIZ_DOT` environment variable
   *
   * The SVG is created as String, rather than an XML-related datatype, because it’s created by Graphviz dot as a String.
   *
@@ -199,44 +199,11 @@ def createSvg(dotFile: String, rich: Boolean = false): Either[String, String] =
   if exitCode == 0 then Right(output.toString)
   else Left(s"Graphviz error: $error")
 
-/** Create Rhine delta representation as SVG (entry point)
-  *
-  * @param ar
-  *   AlignmentRibbon
-  * @param displaySigla
-  *   User-supplied sigla as List[Siglum]
-  * @param rich
-  *   Boolean; true = rich SVG output (t values), false (default) = traditional SVG output (n values)
-  *
-  * @return
-  *   Rhine delta SVG representation as String, created by Graphviz
-  */
-/* Sample rich output
-# https://www.renenyffenegger.ch/notes/tools/Graphviz/attributes/label/HTML-like/index
-digraph G {
-A [shape="plain"; label=<
-    <table cellspacing="0">
-        <tr>
-            <td align="left" bgcolor="lightblue">n</td>
-            <td align="left" bgcolor="lightblue"><font face="Bukyvede">greeting</font></td>
-        </tr>
-        <tr>
-            <td align="left" bgcolor="gainsboro">59, 61</td>
-            <td align="left"><font face="Bukyvede">Приветъ</font></td>
-        </tr>
-        <tr>
-            <td align="left" bgcolor="gainsboro">66, 69</td>
-            <td align="left"><font face="Bukyvede">Hello</font></td>
-        </tr>
-    </table>
->]
-}
- * */
-def createRhineDelta(
+def createDotString(
     ar: AlignmentRibbon,
     displaySigla: List[Siglum],
     rich: Boolean = false
-): Either[String, String] =
+): String =
   val allWitIds = displaySigla.indices.toSet
   val start = NodeProperties("-1.0", allWitIds, "[Start]", TerminalNode)
   val end = NodeProperties(Int.MaxValue.toString, allWitIds, "[End]", TerminalNode)
@@ -244,7 +211,7 @@ def createRhineDelta(
   val edges = createEdges(nodes, start, end, displaySigla) // Create edges as vector of EdgeProperty
   val dotFile = createDot(start +: nodes :+ end, edges, displaySigla, rich)
   // System.err.println(dotFile)
-  createSvg(dotFile, rich)
+  dotFile
 
 // gId is stringified Int.Int, e.g. 2.5
 // gId is for development, the intersection of the witnesses on the source and target of an edge is the edge label

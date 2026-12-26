@@ -1,11 +1,15 @@
 package net.collatex.reptilian
 
-import os.Path
-
-import scala.xml.*
-import java.net.{URI, URL}
-import ParseArgs.*
+import net.collatex.reptilian.ParseArgs.*
 import net.collatex.reptilian.display.DisplayFunctions.displayDispatch
+import net.collatex.reptilian.OutputDelivery.*
+
+import os.Path
+import scala.util.Try
+import scala.xml.*
+
+import java.net.{URI, URL}
+import java.io.PrintStream
 
 /** Mimic XPath normalize-space()
   *
@@ -37,33 +41,73 @@ def retrieveManifestJson(source: ManifestSource): Either[String, String] = {
 /** Obtain input via manifest and process
   *
   * @param args
-  *   args: location of manifest and optional toggle for debug output
+  *   args: manifest location and optional CLI switches
   * @return
   */
+
 @main def manifest(args: String*): Unit =
+  val exitCode = runCli(args, System.out, System.err)
+  if exitCode != 0 then sys.exit(exitCode)
+
+private[reptilian] def runCli(
+    args: Seq[String],
+    stdout: PrintStream,
+    stderr: PrintStream
+): Int =
   val parsedValidated: Either[
-    String,
-    (AlignmentRibbon, Vector[TokenEnum], List[Siglum], List[String], List[Option[String]], Map[String, Set[String]])
+    PipelineExit,
+    (AlignmentRibbon, Vector[TokenEnum], List[Siglum], List[String], List[Option[String]], CliOptions)
   ] =
     for {
-      ResolvedConfig(tokensPerWitnessLimit, tokenPattern, defaultColors, defaultPort) <- loadResolvedConfig()
-      // Parse args (two-step unpacking because Scala chokes on one-step version)
-      result <- parseArgs(args)
-      (manifestPathString, argMap) = result
-      manifestData <- resolveManifestString(manifestPathString)
+      ResolvedConfig(tokensPerWitnessLimit, tokenPattern, defaultColors, _) <-
+        loadResolvedConfig().left.map(PipelineExit.Error.apply)
+      cliOptions <- parseArgs(args)
+      manifestData <- resolveManifestString(cliOptions.manifestFilename).left.map(PipelineExit.Error.apply)
       cfg = GtaBuilder.BuildConfig(tokensPerWitnessLimit, tokenPattern)
-      gTaBundle <- GtaBuilder.build(manifestData, cfg, defaultColors)
+      gTaBundle <- GtaBuilder.build(manifestData, cfg, defaultColors).left.map(PipelineExit.Error.apply)
       (gTa, displaySigla, colors, fonts) = gTaBundle
-      root = createAlignmentRibbon(gTa, argMap.getOrElse("--output", Set()), argMap.contains("--debug"))
-    } yield (root, gTa, displaySigla, colors, fonts, argMap)
+      root = createAlignmentRibbon(gTa)
+    } yield (root, gTa, displaySigla, colors, fonts, cliOptions)
 
   parsedValidated match
-    case Left(e) =>
-      System.err.println(e)
-
-    case Right((root, gTa, displaySigla, colors, fonts, argMap)) =>
+    case Left(PipelineExit.Help(text)) =>
+      stdout.println(text)
+      0
+    case Left(PipelineExit.Error(message)) =>
+      stderr.println(message)
+      1
+    case Right((root, gTa, displaySigla, colors, fonts, cliOptions)) =>
       sanityLogging(root, gTa)
-      displayDispatch(root, gTa, displaySigla, colors, fonts, argMap)
+
+      val results = cliOptions.formats.toList
+        .sortBy(_.canonicalName)
+        .map { format =>
+          val emitted =
+            Try(
+              displayDispatch(root, gTa, displaySigla, colors, fonts, format)
+            ).toEither.left.map(error => s"Serialization failed: ${error.getMessage}").flatten
+
+          val delivered = emitted.flatMap { content =>
+            cliOptions.output match
+              case None =>
+                writeToStdout(stdout, content)
+              case Some(basePath) =>
+                val filename =
+                  outputFilename(basePath, format, cliOptions.htmlExtension)
+                writeToFile(filename, content)
+          }
+
+          delivered.left.map { error =>
+            s"Error [${format.canonicalName}]: $error"
+          }
+        }
+
+      results.foreach {
+        case Left(error) => stderr.println(error)
+        case Right(_)    => ()
+      }
+
+      if results.exists(_.isLeft) then 1 else 0
 
 /** Resolves manifest location (input as string) as absolute path (if local) or URL (if remote)
   *
@@ -93,7 +137,7 @@ def resolveManifestString(manifestPathString: String): Either[String, ManifestDa
   * @param source
   *   Location of manifest as file system path (absolute or relative to manifest file) or remote url
   * @return
-  *   Manifest as xml if successful; error report as string if not.
+  *   Manifest as XML if successful; error report as string if not.
   */
 def retrieveManifestXml(source: ManifestSource): Either[String, Elem] =
   val manifestXml: Elem =
