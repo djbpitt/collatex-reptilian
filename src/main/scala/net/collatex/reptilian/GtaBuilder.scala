@@ -2,6 +2,7 @@ package net.collatex.reptilian
 
 import net.collatex.reptilian
 import net.collatex.reptilian.ManifestValidator.{validateJson, validateXml}
+import net.collatex.reptilian.TokenEnum.{Token, TokenHG, TokenSep}
 
 import java.net.URI
 import scala.io.{BufferedSource, Source}
@@ -82,7 +83,6 @@ object GtaBuilder:
           out <- buildFromWitnessData(witnesses, defaultColors)
         yield out
 
-  /** internal: Used by tests; not part of public API. */
   private[reptilian] def buildFromWitnessData(
       wits: Seq[WitnessData],
       defaultColors: List[String]
@@ -119,7 +119,13 @@ object GtaBuilder:
         // 3) Emit tokens with w/g
         acc2.copy(gta = acc2.gta ++ witData.tokens)
       }
-      Right(out.gta, out.sigla, out.colors, out.fonts)
+      // Add token indices to GTA tokens
+      Right(out.gta.zipWithIndex.map((tokenEnum: TokenEnum, index: Int) => tokenEnum.match {
+        case t: Token => t.copy(g = index)
+        case t: TokenSep => t.copy(g = index)
+        case t: TokenHG => t.copy(g = index)
+      })
+      , out.sigla, out.colors, out.fonts)
 
   /** Convert incoming XML manifest to Seq[WitnessData]
     *
@@ -218,6 +224,7 @@ object GtaBuilder:
       jd: JsonDataForAlignment
   ): Either[String, Seq[WitnessData]] = {
     val rootFontOpt: Option[String] = jd.font
+    // NOTE: I think this fold can become a map or a traverse (for either support) when the acc parameter is removed
     val out: Vector[WitnessData] = jd.witnesses.zipWithIndex
       .foldLeft(Vector.empty[WitnessData]) { (acc, current) =>
         val currentWitnessData: WitnessData = convertJsonWitnessObjectToWitnessData(cfg, rootFontOpt, acc, current)
