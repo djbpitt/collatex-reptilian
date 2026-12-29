@@ -214,6 +214,7 @@ object GtaBuilder:
       font: Option[String] = None,
       color: Option[String] = None,
       content: Option[String] = None,
+      contentFilesystem: Option[String] = None,
       tokens: Option[Seq[ujson.Value]] = None // Value, not Obj
   ) derives ReadWriter
   case class JsonDataForAlignment(font: Option[String] = None, witnesses: Seq[WitObj]) derives ReadWriter
@@ -242,7 +243,8 @@ object GtaBuilder:
     val currentColor: Option[String] = currentWitnessObj.color
     val currentFont: Option[String] = currentWitnessObj.font.orElse(rootFontOpt)
     val witnessTokens: Either[String, Seq[reptilian.TokenEnum.Token]] = currentWitnessObj match {
-      case WitObj(_, _, _, Some(content), None) =>
+      // TODO: Exactly one type of content/tokens/etc. per witness; can we match without all the None position holders?
+      case WitObj(_, _, _, Some(content), None, None) =>
         val ts: Iterator[String] = // raw token strings (t values)
           tokenizeContent(content, cfg)
         val currentTokens: Vector[TokenEnum] =
@@ -251,7 +253,9 @@ object GtaBuilder:
             currentWitOffset,
           ) // currentWitOffset is, coincidentally and helpfully, also a count of TokenSep instances
         Right(currentTokens.map(_.asInstanceOf[reptilian.TokenEnum.Token]))
-      case WitObj(_, _, _, None, Some(tokens)) => // Only t and option n properties are real
+//      case WitObj(_, _, _, None, Some(contentFilesystem), None) =>
+//        val content: String = ???
+      case WitObj(_, _, _, None, None, Some(tokens)) => // Only t and option n properties are real
         val emittedTokens = emitFromProvided(
           tokens.take(cfg.tokensPerWitnessLimit),
           currentWitOffset,
