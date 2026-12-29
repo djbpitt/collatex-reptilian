@@ -22,7 +22,7 @@ object GtaBuilder:
     java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFC).normalizeSpace.toLowerCase
 
   // Emit tokens from raw strings (assign w/g, build Token)
-  def emitFromStrings(raws: Iterator[String], witIndex: Int, startG: Int): Vector[TokenEnum] =
+  private def emitFromStrings(raws: Iterator[String], witIndex: Int, startG: Int): Vector[TokenEnum] =
     val result = raws.zipWithIndex.map { (rawT, localTokenOffset) =>
       TokenEnum.Token(
         rawT,
@@ -36,7 +36,7 @@ object GtaBuilder:
 
   // Emit tokens from provided JSON object (ujson.Value of type JSON array)
   // Create `n` if needed, preserve `other`
-  def emitFromProvided(tokens: Seq[Value], witIndex: Int, startG: Int): Vector[TokenEnum] =
+  private def emitFromProvided(tokens: Seq[Value], witIndex: Int, startG: Int): Vector[TokenEnum] =
     val result = tokens.arr.zipWithIndex.map { (jsonToken, localTokenOffset) =>
       val t: String = jsonToken.obj("t").str
       val n: String =
@@ -227,14 +227,14 @@ object GtaBuilder:
     // NOTE: I think this fold can become a map or a traverse (for either support) when the acc parameter is removed
     val out: Vector[WitnessData] = jd.witnesses.zipWithIndex
       .foldLeft(Vector.empty[WitnessData]) { (acc, current) =>
-        val currentWitnessData: WitnessData = convertJsonWitnessObjectToWitnessData(cfg, rootFontOpt, acc, current)
+        val currentWitnessData: WitnessData = convertJsonWitnessObjectToWitnessData(cfg, rootFontOpt, current)
         acc :+ currentWitnessData
       }
     Right(out)
   }
 
-  // NOTE: the acc: Vector[WitnessData] is a problem if we want to use this function in a map or traverse rather then a fold
-  private def convertJsonWitnessObjectToWitnessData(cfg: BuildConfig, rootFontOpt: Option[String], acc: Vector[WitnessData], current: (WitObj, WitId)) = {
+  // NOTE: the acc: Vector[WitnessData] is a problem if we want to use this function in a map or traverse rather than a fold
+  private def convertJsonWitnessObjectToWitnessData(cfg: BuildConfig, rootFontOpt: Option[String], current: (WitObj, WitId)) = {
     val (currentWitnessObj, currentWitOffset) = current
     val currentSiglum = Siglum(currentWitnessObj.id)
     val currentColor: Option[String] = currentWitnessObj.color
@@ -247,14 +247,14 @@ object GtaBuilder:
           emitFromStrings(
             ts,
             currentWitOffset,
-            acc.map(_.tokens.size).sum + currentWitOffset // startG
+            -1 // startG
           ) // currentWitOffset is, coincidentally and helpfully, also a count of TokenSep instances
         currentTokens.map(_.asInstanceOf[reptilian.TokenEnum.Token])
       case WitObj(_, _, _, None, Some(tokens)) => // Only t and option n properties are real
         val emittedTokens = emitFromProvided(
           tokens.take(cfg.tokensPerWitnessLimit),
           currentWitOffset,
-          acc.map(_.tokens.size).sum + currentWitOffset // startG
+          -1 // startG
         )
         emittedTokens.map(_.asInstanceOf[reptilian.TokenEnum.Token])
       case _ => throw new RuntimeException(s"WitObj should have either content or tokens: $currentWitnessObj")
