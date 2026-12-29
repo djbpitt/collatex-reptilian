@@ -65,11 +65,11 @@ object ManifestValidator {
 
       validateJsonManifest(parsedJson, schemaInputStream) match
         case Left(errors) =>
-          Left(s"Manifest failed JSON Schema validation:\n${errors.mkString("\n")}")
+          Left(s"Manifest failed JSON Schema validation:\n$errors")
         case Right(_) =>
           validatePostSchemaRules(parsedJson) match
             case Left(ruleErrors) =>
-              Left(s"Manifest failed semantic validation:\n${ruleErrors.mkString("\n")}")
+               Left(s"Manifest failed semantic validation:\n${ruleErrors.mkString("\n")}")
             case Right(_) =>
               Right(parsedJson)
     }

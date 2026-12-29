@@ -65,3 +65,49 @@ class manifestTest extends AnyFunSuite:
       server.stop(0)
     }
   }
+
+  test("validateJson preserves complete JSON Schema error messages") {
+    val manifestPath = os.temp(
+      contents = "{}",
+      suffix = ".json"
+    )
+
+    try {
+      val result =
+        ManifestValidator.validateJson(ManifestSource.Local(manifestPath))
+
+      result match
+        case Left(errors) =>
+          assert(errors.startsWith("Manifest failed JSON Schema validation:\n"))
+          assert(errors.contains("witnesses"))
+        case Right(_) =>
+          fail("Expected JSON Schema validation to fail")
+    } finally os.remove(manifestPath)
+  }
+
+  test("validateJson preserves complete semantic error messages on separate lines") {
+    val manifestPath = os.temp(
+      contents = """{
+          |  "witnesses": [
+          |    {"id": "A", "content": "Hello", "color": "red"},
+          |    {"id": "A", "content": "World"}
+          |  ]
+          |}""".stripMargin,
+      suffix = ".json"
+    )
+
+    try {
+      val result =
+        ManifestValidator.validateJson(ManifestSource.Local(manifestPath))
+
+      val expected = Left(
+        """Manifest failed semantic validation:
+          |Either all witnesses must have 'color' or none may have it.
+          |Duplicate witness id(s): A""".stripMargin
+      )
+
+      assert(result == expected)
+    } finally {
+      os.remove(manifestPath)
+    }
+  }
