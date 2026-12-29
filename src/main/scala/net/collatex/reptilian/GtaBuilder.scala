@@ -221,11 +221,10 @@ object GtaBuilder:
       jd: JsonDataForAlignment
   ): Either[String, Seq[WitnessData]] = {
     val rootFontOpt: Option[String] = jd.font
-    // NOTE: I think this fold can become a map or a traverse (for either support) when the acc parameter is removed
-    val out: Vector[WitnessData] = jd.witnesses.zipWithIndex
-      .foldLeft(Vector.empty[WitnessData]) { (acc, current) =>
-        val currentWitnessData: WitnessData = convertJsonWitnessObjectToWitnessData(cfg, rootFontOpt, current)
-        acc :+ currentWitnessData
+    // NOTE: I think this map can become a traverse (for either support)
+    val out: Seq[WitnessData] = jd.witnesses.zipWithIndex
+      .map { current =>
+        convertJsonWitnessObjectToWitnessData(cfg, rootFontOpt, current)
       }
     Right(out)
   }
