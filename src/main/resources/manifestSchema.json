@@ -10,6 +10,7 @@
         "properties": {
           "id": {"type": "string"},
           "content": {"type": "string"},
+          "contentFilesystem": {"type": "string"},
           "tokens": {
             "type": "array",
             "items": {
@@ -31,6 +32,9 @@
         "oneOf": [
           {
             "required": ["content"]
+          },
+          {
+            "required": ["contentFilesystem"]
           },
           {
             "required": ["tokens"]
