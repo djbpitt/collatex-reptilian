@@ -259,15 +259,7 @@ object GtaBuilder:
         Right(emittedTokens.map(_.asInstanceOf[reptilian.TokenEnum.Token]))
       case _ => Left(s"WitObj should have either content or tokens: $currentWitnessObj")
     }
-    witnessTokens match {
-      case Left(message) => Left(message)
-      case Right(witnessTokens) =>
-        val currentWitnessData = WitnessData(
-          currentSiglum,
-          currentColor,
-          currentFont,
-          witnessTokens
-        )
-        Right(currentWitnessData)
+    witnessTokens.map { tokens =>
+      WitnessData(currentSiglum, currentColor, currentFont, tokens)
     }
   }
