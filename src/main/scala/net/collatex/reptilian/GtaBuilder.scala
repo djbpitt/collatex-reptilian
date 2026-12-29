@@ -241,7 +241,7 @@ object GtaBuilder:
     val currentSiglum = Siglum(currentWitnessObj.id)
     val currentColor: Option[String] = currentWitnessObj.color
     val currentFont: Option[String] = currentWitnessObj.font.orElse(rootFontOpt)
-    val witnessTokens: Seq[reptilian.TokenEnum.Token] = currentWitnessObj match {
+    val witnessTokens: Either[String, Seq[reptilian.TokenEnum.Token]] = currentWitnessObj match {
       case WitObj(_, _, _, Some(content), None) =>
         val ts: Iterator[String] = // raw token strings (t values)
           tokenizeContent(content, cfg)
@@ -250,20 +250,24 @@ object GtaBuilder:
             ts,
             currentWitOffset,
           ) // currentWitOffset is, coincidentally and helpfully, also a count of TokenSep instances
-        currentTokens.map(_.asInstanceOf[reptilian.TokenEnum.Token])
+        Right(currentTokens.map(_.asInstanceOf[reptilian.TokenEnum.Token]))
       case WitObj(_, _, _, None, Some(tokens)) => // Only t and option n properties are real
         val emittedTokens = emitFromProvided(
           tokens.take(cfg.tokensPerWitnessLimit),
           currentWitOffset,
         )
-        emittedTokens.map(_.asInstanceOf[reptilian.TokenEnum.Token])
-      case _ => throw new RuntimeException(s"WitObj should have either content or tokens: $currentWitnessObj")
+        Right(emittedTokens.map(_.asInstanceOf[reptilian.TokenEnum.Token]))
+      case _ => Left(s"WitObj should have either content or tokens: $currentWitnessObj")
     }
-    val currentWitnessData = WitnessData(
-      currentSiglum,
-      currentColor,
-      currentFont,
-      witnessTokens
-    )
-    Right(currentWitnessData)
+    witnessTokens match {
+      case Left(message) => Left(message)
+      case Right(witnessTokens) =>
+        val currentWitnessData = WitnessData(
+          currentSiglum,
+          currentColor,
+          currentFont,
+          witnessTokens
+        )
+        Right(currentWitnessData)
+    }
   }
