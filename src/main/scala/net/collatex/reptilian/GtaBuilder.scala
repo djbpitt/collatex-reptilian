@@ -36,13 +36,13 @@ object GtaBuilder:
 
   // Emit tokens from provided JSON object (ujson.Value of type JSON array)
   // Create `n` if needed, preserve `other`
-  private def emitFromProvided(tokens: Seq[Value], witIndex: Int, startG: Int): Vector[TokenEnum] =
-    val result = tokens.arr.zipWithIndex.map { (jsonToken, localTokenOffset) =>
+  private def emitFromProvided(tokens: Seq[Value], witIndex: Int): Vector[TokenEnum] =
+    val result = tokens.arr.map { jsonToken =>
       val t: String = jsonToken.obj("t").str
       val n: String =
         jsonToken.obj.get("n").strOpt.getOrElse(normalizeToken(jsonToken.obj("t").str)) // Short for flatMap(_.strOpt)
       val w: Int = witIndex
-      val g = startG + localTokenOffset
+      val g = -1 // TokenPosition is set at a later stage
       val other = jsonToken.obj.view.filter { case (k, _) => !Set("t", "n", "w", "g")(k) }.toMap
       TokenEnum.Token(t, n, w, g, other)
     }.toVector
@@ -163,7 +163,6 @@ object GtaBuilder:
               Source.fromFile(resolvedPath.toString)
       }
       val allSigla = (manifest \ "_").map(_ \ "@siglum")
-      val gCounter = 0
       val out = witTokenStrings.zipWithIndex
         .foldLeft(Vector.empty[WitnessData]) { (acc, current) =>
           val (currentBs, currentWitOffset) = current: (BufferedSource, Int) // current witness data as buffered string
@@ -232,7 +231,6 @@ object GtaBuilder:
     Right(out)
   }
 
-  // NOTE: the acc: Vector[WitnessData] is a problem if we want to use this function in a map or traverse rather than a fold
   private def convertJsonWitnessObjectToWitnessData(cfg: BuildConfig, rootFontOpt: Option[String], current: (WitObj, WitId)) = {
     val (currentWitnessObj, currentWitOffset) = current
     val currentSiglum = Siglum(currentWitnessObj.id)
@@ -252,7 +250,6 @@ object GtaBuilder:
         val emittedTokens = emitFromProvided(
           tokens.take(cfg.tokensPerWitnessLimit),
           currentWitOffset,
-          -1 // startG
         )
         emittedTokens.map(_.asInstanceOf[reptilian.TokenEnum.Token])
       case _ => throw new RuntimeException(s"WitObj should have either content or tokens: $currentWitnessObj")
