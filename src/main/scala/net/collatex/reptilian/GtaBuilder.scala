@@ -1,5 +1,6 @@
 package net.collatex.reptilian
 
+import net.collatex.reptilian
 import net.collatex.reptilian.ManifestValidator.{validateJson, validateXml}
 
 import java.net.URI
@@ -219,37 +220,43 @@ object GtaBuilder:
     val rootFontOpt: Option[String] = jd.font
     val out: Vector[WitnessData] = jd.witnesses.zipWithIndex
       .foldLeft(Vector.empty[WitnessData]) { (acc, current) =>
-        val (currentWitnessObj, currentWitOffset) = current
-        val currentSiglum = Siglum(currentWitnessObj.id)
-        val currentColor: Option[String] = currentWitnessObj.color
-        val currentFont: Option[String] = currentWitnessObj.font.orElse(rootFontOpt)
-        val witnessTokens: Seq[TokenEnum.Token] = currentWitnessObj match {
-          case WitObj(_, _, _, Some(content), None) =>
-            val ts: Iterator[String] = // raw token strings (t values)
-              tokenizeContent(content, cfg)
-            val currentTokens: Vector[TokenEnum] =
-              emitFromStrings(
-                ts,
-                currentWitOffset,
-                acc.map(_.tokens.size).sum + currentWitOffset // startG
-              ) // currentWitOffset is, coincidentally and helpfully, also a count of TokenSep instances
-            currentTokens.map(_.asInstanceOf[TokenEnum.Token])
-          case WitObj(_, _, _, None, Some(tokens)) => // Only t and option n properties are real
-            val emittedTokens = emitFromProvided(
-              tokens.take(cfg.tokensPerWitnessLimit),
-              currentWitOffset,
-              acc.map(_.tokens.size).sum + currentWitOffset // startG
-            )
-            emittedTokens.map(_.asInstanceOf[TokenEnum.Token])
-          case _ => throw new RuntimeException(s"WitObj should have either content or tokens: $currentWitnessObj")
-        }
-        val currentWitnessData = WitnessData(
-          currentSiglum,
-          currentColor,
-          currentFont,
-          witnessTokens
-        )
+        val currentWitnessData: WitnessData = convertJsonWitnessObjectToWitnessData(cfg, rootFontOpt, acc, current)
         acc :+ currentWitnessData
       }
     Right(out)
+  }
+
+  // NOTE: the acc: Vector[WitnessData] is a problem if we want to use this function in a map or traverse rather then a fold
+  private def convertJsonWitnessObjectToWitnessData(cfg: BuildConfig, rootFontOpt: Option[String], acc: Vector[WitnessData], current: (WitObj, WitId)) = {
+    val (currentWitnessObj, currentWitOffset) = current
+    val currentSiglum = Siglum(currentWitnessObj.id)
+    val currentColor: Option[String] = currentWitnessObj.color
+    val currentFont: Option[String] = currentWitnessObj.font.orElse(rootFontOpt)
+    val witnessTokens: Seq[reptilian.TokenEnum.Token] = currentWitnessObj match {
+      case WitObj(_, _, _, Some(content), None) =>
+        val ts: Iterator[String] = // raw token strings (t values)
+          tokenizeContent(content, cfg)
+        val currentTokens: Vector[TokenEnum] =
+          emitFromStrings(
+            ts,
+            currentWitOffset,
+            acc.map(_.tokens.size).sum + currentWitOffset // startG
+          ) // currentWitOffset is, coincidentally and helpfully, also a count of TokenSep instances
+        currentTokens.map(_.asInstanceOf[reptilian.TokenEnum.Token])
+      case WitObj(_, _, _, None, Some(tokens)) => // Only t and option n properties are real
+        val emittedTokens = emitFromProvided(
+          tokens.take(cfg.tokensPerWitnessLimit),
+          currentWitOffset,
+          acc.map(_.tokens.size).sum + currentWitOffset // startG
+        )
+        emittedTokens.map(_.asInstanceOf[reptilian.TokenEnum.Token])
+      case _ => throw new RuntimeException(s"WitObj should have either content or tokens: $currentWitnessObj")
+    }
+    val currentWitnessData = WitnessData(
+      currentSiglum,
+      currentColor,
+      currentFont,
+      witnessTokens
+    )
+    currentWitnessData
   }
