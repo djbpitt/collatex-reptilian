@@ -11,6 +11,8 @@ import scala.xml.Elem
 import upickle.default.*
 import ujson.Value
 
+import cats.syntax.traverse.*
+
 object GtaBuilder:
 
   // Shared tokenizer for any content string (JSON or XML)
@@ -221,15 +223,20 @@ object GtaBuilder:
       jd: JsonDataForAlignment
   ): Either[String, Seq[WitnessData]] = {
     val rootFontOpt: Option[String] = jd.font
-    // NOTE: I think this map can become a traverse (for either support)
-    val out: Seq[WitnessData] = jd.witnesses.zipWithIndex
-      .map { current =>
+    val out: Either[String, Seq[WitnessData]] = jd
+      .witnesses
+      .zipWithIndex
+      .traverse { current =>
         convertJsonWitnessObjectToWitnessData(cfg, rootFontOpt, current)
       }
-    Right(out)
+    out
   }
 
-  private def convertJsonWitnessObjectToWitnessData(cfg: BuildConfig, rootFontOpt: Option[String], current: (WitObj, WitId)) = {
+  private def convertJsonWitnessObjectToWitnessData(
+     cfg: BuildConfig,
+     rootFontOpt: Option[String],
+     current: (WitObj, WitId))
+  : Either[String, WitnessData] = {
     val (currentWitnessObj, currentWitOffset) = current
     val currentSiglum = Siglum(currentWitnessObj.id)
     val currentColor: Option[String] = currentWitnessObj.color
@@ -258,5 +265,5 @@ object GtaBuilder:
       currentFont,
       witnessTokens
     )
-    currentWitnessData
+    Right(currentWitnessData)
   }
