@@ -411,50 +411,6 @@ class WitnessDataTest extends AnyFunSuite:
       }
     }
   }
-  test("xml: g is strictly increasing by 1 within each witness") {
-    val manifestFilename = "xmlNoRootNoFonts.xml"
-    val wds = createWitnessDataFromXml(manifestFilename)
-    wds.foreach { wd =>
-      val gs = wd.tokens.map(_.g)
-      assert(gs.nonEmpty, "no tokens found")
-      // sliding pairs, j is offset of pair (for reporting purposes)
-      gs.zip(gs.tail).zipWithIndex.foreach { case ((a, b), j) =>
-        withClue(s"${wd.siglum.value} pair#$j (g=$a → $b): ") {
-          assert(b - a == 1)
-        }
-      }
-    }
-  }
-  test("json: g is strictly increasing by 1 within each witness") {
-    val manifestFilename: String = "jsonNoRootNoFonts.json"
-    val wds = createWitnessDataFromJson(manifestFilename)
-    wds.foreach { wd =>
-      val gs = wd.tokens.map(_.g)
-      assert(gs.nonEmpty, "no tokens found")
-      // sliding pairs, j is offset of pair (for reporting purposes)
-      gs.zip(gs.tail).zipWithIndex.foreach { case ((a, b), j) =>
-        withClue(s"${wd.siglum.value} pair#$j (g=$a → $b): ") {
-          assert(b - a == 1)
-        }
-      }
-    }
-  }
-  test("xml: start g values skip to allow for eventual separators") {
-    val manifestFilename = "xmlNoRootNoFonts.xml"
-    val wds = createWitnessDataFromXml(manifestFilename)
-    wds.sliding(2).foreach { case Seq(prev, next) =>
-      val prevLast = prev.tokens.last.g
-      val nextFirst = next.tokens.head.g
-      withClue(s"${prev.siglum.value} → ${next.siglum.value}: ") {
-        // +2 because build() will later occupy the gap with a TokenSep
-        assert(nextFirst == prevLast + 2, s"expected ${prevLast + 2}, got $nextFirst")
-      }
-    }
-    withClue(s"${wds.head.siglum.value}: ") {
-      assert(wds.head.tokens.head.g == 0, s"first witness should start at g=0")
-    }
-
-  }
 
   // Helpers for buildFromWitnessData() tests
   // Create input Seq[WitnessData] inputs for tests with populated `other`

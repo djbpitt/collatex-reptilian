@@ -22,13 +22,13 @@ object GtaBuilder:
     java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFC).normalizeSpace.toLowerCase
 
   // Emit tokens from raw strings (assign w/g, build Token)
-  private def emitFromStrings(raws: Iterator[String], witIndex: Int, startG: Int): Vector[TokenEnum] =
-    val result = raws.zipWithIndex.map { (rawT, localTokenOffset) =>
+  private def emitFromStrings(raws: Iterator[String], witIndex: Int): Vector[TokenEnum] =
+    val result = raws.map { rawT =>
       TokenEnum.Token(
         rawT,
         normalizeToken(rawT),
         witIndex,
-        startG + localTokenOffset,
+        -1, // TokenPosition is set at a later stage
         Map.empty
       )
     }.toVector
@@ -177,8 +177,7 @@ object GtaBuilder:
           val currentTokens =
             emitFromStrings(
               ts,
-              currentWitOffset,
-              gCounter + acc.map(_.tokens.size).sum + currentWitOffset
+              currentWitOffset
             ) // currentWitOffset is, coincidentally and helpfully, also a count of TokenSep instances
           val currentWitnessData = WitnessData(
             currentSiglum,
@@ -247,7 +246,6 @@ object GtaBuilder:
           emitFromStrings(
             ts,
             currentWitOffset,
-            -1 // startG
           ) // currentWitOffset is, coincidentally and helpfully, also a count of TokenSep instances
         currentTokens.map(_.asInstanceOf[reptilian.TokenEnum.Token])
       case WitObj(_, _, _, None, Some(tokens)) => // Only t and option n properties are real
