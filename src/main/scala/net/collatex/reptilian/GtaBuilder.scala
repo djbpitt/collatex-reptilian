@@ -112,12 +112,11 @@ object GtaBuilder:
             acc0.copy(gta = acc0.gta :+ sep)
           }
         // 2) Siglum + color + font (color is witness.color or palette default)
+        // and 3) Emit tokens with w/g
         val siglum = witData.siglum
         val color = witData.color.getOrElse(defaultColors(witIndex % defaultColors.length))
         val font = witData.font
-        val acc2 = acc1.copy(sigla = acc1.sigla :+ siglum, colors = acc1.colors :+ color, fonts = acc1.fonts :+ font)
-        // 3) Emit tokens with w/g
-        acc2.copy(gta = acc2.gta ++ witData.tokens)
+        acc1.copy(sigla = acc1.sigla :+ siglum, colors = acc1.colors :+ color, fonts = acc1.fonts :+ font, gta = acc1.gta ++ witData.tokens)
       }
       // Add token indices to GTA tokens
       Right(out.gta.zipWithIndex.map((tokenEnum: TokenEnum, index: Int) => tokenEnum.match {
