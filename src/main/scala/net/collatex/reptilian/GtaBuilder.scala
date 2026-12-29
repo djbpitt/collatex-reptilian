@@ -101,7 +101,7 @@ object GtaBuilder:
         val acc1 =
           if witIndex == 0 then acc0
           else {
-            val sepG = acc0.gta.last.g + 1
+            val sepG = witIndex
             val sepId = s"sep$sepG"
             val sep = TokenEnum.TokenSep(
               sepId,

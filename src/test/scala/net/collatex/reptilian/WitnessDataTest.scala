@@ -656,11 +656,11 @@ class WitnessDataTest extends AnyFunSuite:
           Token("Some ", "some", 0, 0, Map()),
           Token("content ", "content", 0, 1, Map()),
           Token("A", "a", 0, 2, Map()),
-          TokenSep("sep3", "sep3", 0, 3),
+          TokenSep("sep1", "sep1", 0, 3),
           Token("Some ", "some", 1, 4, Map()),
           Token("content ", "content", 1, 5, Map()),
           Token("B", "b", 1, 6, Map()),
-          TokenSep("sep7", "sep7", 1, 7),
+          TokenSep("sep2", "sep2", 1, 7),
           Token("Some ", "some", 2, 8, Map()),
           Token("content ", "content", 2, 9, Map("x-extra" -> 123)),
           Token("C", "c", 2, 10, Map())
