@@ -1,6 +1,8 @@
 package net.collatex.reptilian
 
+import net.collatex.reptilian
 import net.collatex.reptilian.ManifestValidator.{validateJson, validateXml}
+import net.collatex.reptilian.TokenEnum.{Token, TokenHG, TokenSep}
 
 import java.net.URI
 import scala.io.{BufferedSource, Source}
@@ -8,6 +10,8 @@ import scala.util.matching.Regex
 import scala.xml.Elem
 import upickle.default.*
 import ujson.Value
+
+import cats.syntax.traverse.*
 
 object GtaBuilder:
 
@@ -20,13 +24,13 @@ object GtaBuilder:
     java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFC).normalizeSpace.toLowerCase
 
   // Emit tokens from raw strings (assign w/g, build Token)
-  def emitFromStrings(raws: Iterator[String], witIndex: Int, startG: Int): Vector[TokenEnum] =
-    val result = raws.zipWithIndex.map { (rawT, localTokenOffset) =>
+  private def emitFromStrings(raws: Iterator[String], witIndex: Int): Vector[TokenEnum] =
+    val result = raws.map { rawT =>
       TokenEnum.Token(
         rawT,
         normalizeToken(rawT),
         witIndex,
-        startG + localTokenOffset,
+        -1, // TokenPosition is set at a later stage
         Map.empty
       )
     }.toVector
@@ -34,13 +38,13 @@ object GtaBuilder:
 
   // Emit tokens from provided JSON object (ujson.Value of type JSON array)
   // Create `n` if needed, preserve `other`
-  def emitFromProvided(tokens: Seq[Value], witIndex: Int, startG: Int): Vector[TokenEnum] =
-    val result = tokens.arr.zipWithIndex.map { (jsonToken, localTokenOffset) =>
+  private def emitFromProvided(tokens: Seq[Value], witIndex: Int): Vector[TokenEnum] =
+    val result = tokens.arr.map { jsonToken =>
       val t: String = jsonToken.obj("t").str
       val n: String =
         jsonToken.obj.get("n").strOpt.getOrElse(normalizeToken(jsonToken.obj("t").str)) // Short for flatMap(_.strOpt)
       val w: Int = witIndex
-      val g = startG + localTokenOffset
+      val g = -1 // TokenPosition is set at a later stage
       val other = jsonToken.obj.view.filter { case (k, _) => !Set("t", "n", "w", "g")(k) }.toMap
       TokenEnum.Token(t, n, w, g, other)
     }.toVector
@@ -81,7 +85,6 @@ object GtaBuilder:
           out <- buildFromWitnessData(witnesses, defaultColors)
         yield out
 
-  /** internal: Used by tests; not part of public API. */
   private[reptilian] def buildFromWitnessData(
       wits: Seq[WitnessData],
       defaultColors: List[String]
@@ -100,7 +103,7 @@ object GtaBuilder:
         val acc1 =
           if witIndex == 0 then acc0
           else {
-            val sepG = acc0.gta.last.g + 1
+            val sepG = witIndex
             val sepId = s"sep$sepG"
             val sep = TokenEnum.TokenSep(
               sepId,
@@ -111,14 +114,19 @@ object GtaBuilder:
             acc0.copy(gta = acc0.gta :+ sep)
           }
         // 2) Siglum + color + font (color is witness.color or palette default)
+        // and 3) Emit tokens with w/g
         val siglum = witData.siglum
         val color = witData.color.getOrElse(defaultColors(witIndex % defaultColors.length))
         val font = witData.font
-        val acc2 = acc1.copy(sigla = acc1.sigla :+ siglum, colors = acc1.colors :+ color, fonts = acc1.fonts :+ font)
-        // 3) Emit tokens with w/g
-        acc2.copy(gta = acc2.gta ++ witData.tokens)
+        acc1.copy(sigla = acc1.sigla :+ siglum, colors = acc1.colors :+ color, fonts = acc1.fonts :+ font, gta = acc1.gta ++ witData.tokens)
       }
-      Right(out.gta, out.sigla, out.colors, out.fonts)
+      // Add token indices to GTA tokens
+      Right(out.gta.zipWithIndex.map((tokenEnum: TokenEnum, index: Int) => tokenEnum.match {
+        case t: Token => t.copy(g = index)
+        case t: TokenSep => t.copy(g = index)
+        case t: TokenHG => t.copy(g = index)
+      })
+      , out.sigla, out.colors, out.fonts)
 
   /** Convert incoming XML manifest to Seq[WitnessData]
     *
@@ -156,7 +164,6 @@ object GtaBuilder:
               Source.fromFile(resolvedPath.toString)
       }
       val allSigla = (manifest \ "_").map(_ \ "@siglum")
-      val gCounter = 0
       val out = witTokenStrings.zipWithIndex
         .foldLeft(Vector.empty[WitnessData]) { (acc, current) =>
           val (currentBs, currentWitOffset) = current: (BufferedSource, Int) // current witness data as buffered string
@@ -170,8 +177,7 @@ object GtaBuilder:
           val currentTokens =
             emitFromStrings(
               ts,
-              currentWitOffset,
-              gCounter + acc.map(_.tokens.size).sum + currentWitOffset
+              currentWitOffset
             ) // currentWitOffset is, coincidentally and helpfully, also a count of TokenSep instances
           val currentWitnessData = WitnessData(
             currentSiglum,
@@ -217,39 +223,43 @@ object GtaBuilder:
       jd: JsonDataForAlignment
   ): Either[String, Seq[WitnessData]] = {
     val rootFontOpt: Option[String] = jd.font
-    val out: Vector[WitnessData] = jd.witnesses.zipWithIndex
-      .foldLeft(Vector.empty[WitnessData]) { (acc, current) =>
-        val (currentWitnessObj, currentWitOffset) = current
-        val currentSiglum = Siglum(currentWitnessObj.id)
-        val currentColor: Option[String] = currentWitnessObj.color
-        val currentFont: Option[String] = currentWitnessObj.font.orElse(rootFontOpt)
-        val witnessTokens: Seq[TokenEnum.Token] = currentWitnessObj match {
-          case WitObj(_, _, _, Some(content), None) =>
-            val ts: Iterator[String] = // raw token strings (t values)
-              tokenizeContent(content, cfg)
-            val currentTokens: Vector[TokenEnum] =
-              emitFromStrings(
-                ts,
-                currentWitOffset,
-                acc.map(_.tokens.size).sum + currentWitOffset // startG
-              ) // currentWitOffset is, coincidentally and helpfully, also a count of TokenSep instances
-            currentTokens.map(_.asInstanceOf[TokenEnum.Token])
-          case WitObj(_, _, _, None, Some(tokens)) => // Only t and option n properties are real
-            val emittedTokens = emitFromProvided(
-              tokens.take(cfg.tokensPerWitnessLimit),
-              currentWitOffset,
-              acc.map(_.tokens.size).sum + currentWitOffset // startG
-            )
-            emittedTokens.map(_.asInstanceOf[TokenEnum.Token])
-          case _ => throw new RuntimeException(s"WitObj should have either content or tokens: $currentWitnessObj")
-        }
-        val currentWitnessData = WitnessData(
-          currentSiglum,
-          currentColor,
-          currentFont,
-          witnessTokens
-        )
-        acc :+ currentWitnessData
+    val out: Either[String, Seq[WitnessData]] = jd
+      .witnesses
+      .zipWithIndex
+      .traverse { current =>
+        convertJsonWitnessObjectToWitnessData(cfg, rootFontOpt, current)
       }
-    Right(out)
+    out
+  }
+
+  private def convertJsonWitnessObjectToWitnessData(
+     cfg: BuildConfig,
+     rootFontOpt: Option[String],
+     current: (WitObj, WitId))
+  : Either[String, WitnessData] = {
+    val (currentWitnessObj, currentWitOffset) = current
+    val currentSiglum = Siglum(currentWitnessObj.id)
+    val currentColor: Option[String] = currentWitnessObj.color
+    val currentFont: Option[String] = currentWitnessObj.font.orElse(rootFontOpt)
+    val witnessTokens: Either[String, Seq[reptilian.TokenEnum.Token]] = currentWitnessObj match {
+      case WitObj(_, _, _, Some(content), None) =>
+        val ts: Iterator[String] = // raw token strings (t values)
+          tokenizeContent(content, cfg)
+        val currentTokens: Vector[TokenEnum] =
+          emitFromStrings(
+            ts,
+            currentWitOffset,
+          ) // currentWitOffset is, coincidentally and helpfully, also a count of TokenSep instances
+        Right(currentTokens.map(_.asInstanceOf[reptilian.TokenEnum.Token]))
+      case WitObj(_, _, _, None, Some(tokens)) => // Only t and option n properties are real
+        val emittedTokens = emitFromProvided(
+          tokens.take(cfg.tokensPerWitnessLimit),
+          currentWitOffset,
+        )
+        Right(emittedTokens.map(_.asInstanceOf[reptilian.TokenEnum.Token]))
+      case _ => Left(s"WitObj should have either content or tokens: $currentWitnessObj")
+    }
+    witnessTokens.map { tokens =>
+      WitnessData(currentSiglum, currentColor, currentFont, tokens)
+    }
   }

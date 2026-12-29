@@ -68,14 +68,14 @@ class reptilianTest extends AnyFunSuite:
                     assert(w1Data.siglum.value == "A")
                     assert(w1Data.color.contains("red"))
                     val expectedContent1: String = os.read(w1)
-                    val expectedTokens1 = Vector(Token(expectedContent1, normalizeToken(expectedContent1), 0, 0))
+                    val expectedTokens1 = Vector(Token(expectedContent1, normalizeToken(expectedContent1), 0, -1))
                     assert(w1Data.tokens == expectedTokens1)
 
                     val w2Data = witnessData(1)
                     assert(w2Data.siglum.value == "B")
                     assert(w2Data.color.contains("blue"))
                     val expectedContent2 = os.read(w2)
-                    val expectedTokens2 = Vector(Token(expectedContent2, normalizeToken(expectedContent2), 1, 2))
+                    val expectedTokens2 = Vector(Token(expectedContent2, normalizeToken(expectedContent2), 1, -1))
                     assert(w2Data.tokens == expectedTokens2)
   }
 
