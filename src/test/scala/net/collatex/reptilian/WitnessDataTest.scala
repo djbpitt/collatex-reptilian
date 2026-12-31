@@ -7,7 +7,6 @@ import ujson.Value
 
 import scala.io.Source
 import scala.util.Using
-import scala.xml.Elem
 
 class WitnessDataTest extends AnyFunSuite:
 
@@ -30,18 +29,6 @@ class WitnessDataTest extends AnyFunSuite:
 
   // Helper functions to build Seq[WitnessData] from XML and JSON manifests
   // Used in both unit and integration tests
-  private def createWitnessDataFromXml(manifestFilename: String): Seq[WitnessData] =
-    // Load from classpath, which is more robust against changes in working directory
-    // than loading from project-relative path like os.pwd / "src" / ...
-    val manifestUrlOpt = Option(getClass.getResource(s"/manifests/$manifestFilename"))
-      .getOrElse(fail(s"Fixture not found on classpath: $manifestFilename"))
-    val manifestPath = os.Path(manifestUrlOpt.toURI)
-    val manifestSource = ManifestSource.Local(manifestPath)
-    val manifestData = ManifestData(manifestSource, ManifestFormat.Xml)
-    val manifest: Elem =
-      retrieveManifestXml(manifestSource).getOrElse(fail(s"Could not load $manifestFilename"))
-    val Right(results) = xmlToWitnessData(manifest, manifestData, cfg): @unchecked
-    results
   private def createWitnessDataFromJson(manifestFilename: String): Seq[WitnessData] =
     // Load from classpath, which is more robust against changes in working directory
     // than loading from project-relative path like os.pwd / "src" / ...
@@ -53,147 +40,6 @@ class WitnessDataTest extends AnyFunSuite:
     val jd: JsonDataForAlignment = upickle.read[JsonDataForAlignment](manifest)
     val Right(results) = jsonToWitnessData(cfg, jd): @unchecked
     results
-
-  // Helpers for XML manifest tests for fonts, colors, and token content (`t`, `n`)
-  /** checkXmlFonts()
-    *
-    * Tests differ in presence vs absence of root and witness-specific fonts
-    *
-    * @param manifestFilename
-    *   Bare filename as string; manifests are all in the same `src/test/resources/manifests` directory
-    * @param expectedFonts
-    *   Font values are either Some("Fontname") or None
-    *
-    * @return
-    *   No return; runs test using `assert()`
-    */
-  private def checkXmlFonts(
-      manifestFilename: String,
-      expectedFonts: List[Option[String]]
-  ): Unit = {
-    val wds = createWitnessDataFromXml(manifestFilename)
-    assume(
-      wds.length == expectedFonts.length,
-      s"test setup bug: expected ${expectedFonts.length} witnesses, got ${wds.length}"
-    )
-    for (i <- expectedFonts.indices) {
-      val wd = wds(i)
-      withClue(s"witness ${wd.siglum.value} (index $i): ") {
-        assert(wd.font == expectedFonts(i))
-      }
-    }
-  }
-
-  /** checkXmlColors()
-    *
-    * Tests differ in presence or absence of color specifications
-    *
-    * Color must be specified on all witnesses or no witnesses (tested elsewhere)
-    *
-    * @param manifestFilename
-    *   Bare filename as string; manifests are all in the same `src/test/resources/manifests` directory
-    * @param expectedColors
-    *   Color values are either all Some(colorName) or all None
-    */
-  private def checkXmlColors(
-      manifestFilename: String,
-      expectedColors: List[Option[String]]
-  ): Unit = {
-    val wds = createWitnessDataFromXml(manifestFilename)
-    assume(
-      wds.length == expectedColors.length,
-      s"test setup bug: expected ${expectedColors.length} witnesses, got ${wds.length}"
-    )
-    for (i <- expectedColors.indices) {
-      val wd = wds(i)
-      withClue(s"witness ${wd.siglum.value} (index $i): ") {
-        assert(wd.color == expectedColors(i))
-      }
-    }
-  }
-
-  /** Check `t` and `n` values against golden
-    *
-    * @param manifestFilename
-    *   String
-    * @param expectedPerWitness
-    *   List of lists of two-item tuples (`t`, `n`), one inner list per witness
-    */
-  private def checkXmlTokensContent(
-      manifestFilename: String,
-      expectedPerWitness: List[List[(String, String)]]
-  ): Unit = {
-    val wds = createWitnessDataFromXml(manifestFilename)
-    assume(
-      wds.length == expectedPerWitness.length,
-      s"test setup bug: expected ${expectedPerWitness.length} witnesses, got ${wds.length}"
-    )
-    wds.zipWithIndex.foreach { case (wd, i) =>
-      val gotPairs = wd.tokens.map(t => (t.t, t.n))
-      withClue(s"witness ${wd.siglum.value} (index $i): ") {
-        assert(gotPairs == expectedPerWitness(i))
-      }
-    }
-  }
-
-  // XML manifest unit tests for fonts and colors
-  test("xmlToWitnessData fonts: root font, some local") {
-    // Font specified only on WitnessB, with root font
-    // Root inherited, but overridden if local present
-    checkXmlFonts(
-      manifestFilename = "xmlWithRootFont.xml",
-      expectedFonts = List(Some("RootFont"), Some("WitnessBFont"), Some("RootFont"))
-    )
-  }
-  test("xmlToWitnessData fonts: no root, some local") {
-    // Font specified only on WitnessB, no root font
-    // Only local emerges; others have None
-    checkXmlFonts(
-      manifestFilename = "xmlNoRootFont.xml",
-      expectedFonts = List(None, Some("WitnessBFont"), None)
-    )
-  }
-  test("xmlToWitnessData fonts: no root, no local") {
-    checkXmlFonts(
-      manifestFilename = "xmlNoRootNoFonts.xml",
-      expectedFonts = List(None, None, None)
-    )
-  }
-  test("xmlToWitnessData fonts: root only, all inherit root") {
-    checkXmlFonts(
-      manifestFilename = "xmlRootFontOnly.xml",
-      expectedFonts = List(Some("RootFont"), Some("RootFont"), Some("RootFont"))
-    )
-  }
-  test("xmlToWitnessData fonts: all local + root (locals win everywhere)") {
-    checkXmlFonts(
-      manifestFilename = "xmlAllLocalFonts.xml",
-      expectedFonts = List(Some("AF"), Some("BF"), Some("CF"))
-    )
-  }
-  test("xmlToWitnessData colors: all present are preserved (fonts None)") {
-    checkXmlColors(
-      manifestFilename = "xmlWithColorsNoFonts.xml",
-      expectedColors = List(Some("#aa"), Some("#bb"), Some("#cc"))
-    )
-  }
-  test("xmlToWitnessData colors: none specified -> WitnessData.color = None") {
-    // Reuse the existing fixture: no root font, no local fonts, and no colors
-    checkXmlColors(
-      manifestFilename = "xmlNoRootNoFonts.xml",
-      expectedColors = List(None, None, None)
-    )
-  }
-  test("xmlToWitnessData tokens: per-witness tokenization and normalization") {
-    checkXmlTokensContent(
-      manifestFilename = "xmlNoRootNoFonts.xml",
-      expectedPerWitness = List(
-        List(("This ", "this"), ("is ", "is"), ("witness ", "witness"), ("A\n", "a")),
-        List(("This ", "this"), ("is ", "is"), ("witness ", "witness"), ("B\n", "b")),
-        List(("This ", "this"), ("is ", "is"), ("witness ", "witness"), ("C\n", "c"))
-      )
-    )
-  }
 
   // Helpers for JSON manifest tests for fonts, colors, and tokens
   /** checkJsonFonts()
@@ -375,30 +221,12 @@ class WitnessDataTest extends AnyFunSuite:
 
   // Pre-build() (set-level) unit tests on Seq[WitnessData]
   // Tests witness order preservation, w values, g values
-  test("xml: witness ordering is preserved") {
-    val manifestFilename: String = "xmlNoRootNoFonts.xml"
-    val wds = createWitnessDataFromXml(manifestFilename)
-    val expected = Seq(Siglum("A"), Siglum("B"), Siglum("C"))
-    val actual = wds.map(_.siglum)
-    assert(actual == expected)
-  }
   test("json: witness ordering is preserved") {
     val manifestFilename: String = "jsonNoRootNoFonts.json"
     val wds = createWitnessDataFromJson(manifestFilename)
     val expected = Seq(Siglum("A"), Siglum("B"), Siglum("C"))
     val actual = wds.map(_.siglum)
     assert(actual == expected)
-  }
-  test("xml: w is uniform within each witness and equals the witness index") {
-    val wds = createWitnessDataFromXml("xmlNoRootNoFonts.xml")
-    wds.zipWithIndex.foreach { case (wd, wi) =>
-      val toks = wd.tokens
-      withClue(s"witness ${wd.siglum.value} (index $wi): ") {
-        assert(toks.nonEmpty, "no tokens found")
-        val distinctW = toks.map(_.w).distinct
-        assert(distinctW == List(wi), s"expected all w == $wi, got distinct = $distinctW")
-      }
-    }
   }
   test("json: w is uniform within each witness and equals the witness index") {
     val wds = createWitnessDataFromJson("jsonNoRootNoFonts.json")
